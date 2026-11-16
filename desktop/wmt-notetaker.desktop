@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=WMT Notetaker
+Comment=AI meeting assistant — Google Meet bot, recordings, transcripts, MOM
+Exec=/home/wmt-tushar/WMT/WorkSpace/Demo/wmt-notetaker/desktop/node_modules/.bin/electron /home/wmt-tushar/WMT/WorkSpace/Demo/wmt-notetaker/desktop
+Icon=/home/wmt-tushar/WMT/WorkSpace/Demo/wmt-notetaker/desktop/icon.png
+Terminal=false
+Type=Application
+Categories=Office;AudioVideo;

@@ -1,0 +1,1 @@
+Template: **Sprint planning / review**. List the sprint goal, the stories or tasks committed (with estimates if they were mentioned), what was carried over, dependencies, and risks. Action items are the committed tasks with their owners.

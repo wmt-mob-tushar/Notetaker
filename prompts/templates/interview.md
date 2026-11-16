@@ -1,0 +1,1 @@
+Template: **Interview**. Summarise the candidate's background, the questions asked with a short summary of each answer, strengths, concerns, and the interviewer's stated recommendation. Do not infer a hiring decision that nobody stated. Action items are the next steps only.

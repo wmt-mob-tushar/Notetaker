@@ -1,0 +1,10 @@
+{
+  "name": "wmt-notetaker-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "WMT Notetaker Google Meet bot (records video + audio, speaker timeline)",
+  "dependencies": {
+    "playwright-core": "1.55.0"
+  }
+}

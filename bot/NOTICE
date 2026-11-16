@@ -1,0 +1,5 @@
+WMT Notetaker bot
+
+Google Meet join, admission, refusal and speaker-detection strategies in src/meet/ are informed by
+Vexa (https://github.com/Vexa-ai/vexa), Copyright Vexa.ai, licensed under the Apache License 2.0.
+No Vexa source files are copied verbatim; selectors and approaches were re-implemented.

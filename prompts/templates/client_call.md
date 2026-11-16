@@ -1,0 +1,1 @@
+Template: **Client call**. Cover the client's requirements, concerns and objections, commitments made by WebMob (scope, timeline, cost), open questions for the client, risks, and client sentiment (use the `sentiment` field). Put WebMob-side action items first.
