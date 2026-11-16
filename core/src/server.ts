@@ -5,9 +5,8 @@ import { PORT, ROOT } from "./config.ts";
 import { db, getMeeting, getSettings, putSettings, updateMeeting, parseMeeting } from "./db.ts";
 import { emit, sse, log } from "./events.ts";
 import { attendeeStatus } from "./attendee.ts";
-import { activeBots, botAccountInfo, botAccountReady, loginOpen, resetBotAccount, dockerStatus, recoverBots, startBot, startLogin, stopBot, stopLogin } from "./bot.ts";
+import { activeBots, recoverBots, startBot, stopBot } from "./bot.ts";
 import * as stt from "./transcribe.ts";
-import { liveSegments } from "./live.ts";
 import { claudeAvailable, TEMPLATES } from "./summarize.ts";
 import { afterCapture, resumePipelines, resummarize, importTranscript } from "./pipeline.ts";
 import { authUrl, exchangeCode, googleAccount, disconnect, findMeetingLink } from "./google.ts";
@@ -58,10 +57,10 @@ async function route(req: Request, url: URL): Promise<Response> {
   if (p === "/api/events") return sse();
 
   if (p === "/api/state") {
-    const [docker, engines, attendee] = await Promise.all([dockerStatus(), stt.engines().catch(() => null), attendeeStatus()]);
+    const [engines, attendee] = await Promise.all([stt.engines().catch(() => null), attendeeStatus()]);
     return json({
       settings: { ...getSettings(), googleClientSecret: getSettings().googleClientSecret ? "••••" : "" },
-      docker, attendee, engines, claude: claudeAvailable(), google: googleAccount(), botAccount: botAccountReady(), botAccountInfo: botAccountInfo(), botLoginOpen: loginOpen(),
+      attendee, engines, claude: claudeAvailable(), google: googleAccount(),
       activeBots: activeBots(), capture: captureState(), templates: TEMPLATES,
     });
   }
@@ -87,23 +86,12 @@ async function route(req: Request, url: URL): Promise<Response> {
     return json(rows.map(r => ({ ...parseMeeting(r), overview: sums.get(r.id) || null, actions: counts.get(r.id) || null })));
   }
 
-  if (p === "/api/meetings/host" && method === "POST") {
-    const b: any = await req.json().catch(() => ({}));
-    const id = await sendBot({ title: b.title || "WMT Notetaker meeting", url: "https://meet.google.com/new" });
-    return json({ id });
-  }
-
   if (p === "/api/meetings" && method === "POST") {
     const b: any = await req.json();
     const link = findMeetingLink({ description: b.url || "" });
     if (!link || link.platform !== "google_meet") return bad("Paste a Google Meet link (meet.google.com/abc-defg-hij). Zoom/Teams are coming next.");
     const id = await sendBot({ title: b.title || "Google Meet", url: link.url });
     return json({ id });
-  }
-
-  if ((m = /^\/api\/meetings\/([\w-]+)\/live$/.exec(p)) && method === "GET") {
-    const mt = getMeeting(m[1]);
-    return mt ? json(liveSegments(mt.dir)) : bad("not found", 404);
   }
 
   if ((m = /^\/api\/meetings\/([\w-]+)$/.exec(p))) {
@@ -207,12 +195,6 @@ async function route(req: Request, url: URL): Promise<Response> {
     } catch (e: any) { return bad(e.message); }
   }
   if (p === "/api/auth/google/disconnect" && method === "POST") { disconnect(); return json({ ok: true }); }
-
-  // ---- bot account login
-  if (p === "/api/bot/login/start" && method === "POST") { const b: any = await req.json().catch(() => ({})); try { return json(await startLogin(b)); } catch (e: any) { return bad(e.message); } }
-  if (p === "/api/bot/login/stop" && method === "POST") { await stopLogin(); return json({ ok: true, ready: botAccountReady(), account: botAccountInfo() }); }
-  if (p === "/api/bot/account" && method === "GET") return json({ ...botAccountInfo(), loginOpen: loginOpen() });
-  if (p === "/api/bot/account" && method === "DELETE") { await resetBotAccount(); emit("botLogin", botAccountInfo()); return json({ ok: true }); }
 
   // ---- local capture / in-person / upload
   if (p === "/api/capture/devices") return json(await audioDevices());

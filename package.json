@@ -2,13 +2,14 @@
   "name": "wmt-notetaker",
   "version": "0.1.0",
   "private": true,
-  "description": "WMT Notetaker — internal AI meeting assistant (Google Meet bot, local recording, multilingual transcripts, Claude summaries)",
+  "description": "WMT Notetaker \u2014 internal AI meeting assistant (Google Meet bot, local recording, multilingual transcripts, Claude summaries)",
   "scripts": {
     "core": "bun core/src/server.ts",
     "dev:dashboard": "cd dashboard && bun run dev",
     "build": "cd dashboard && bun run build",
     "desktop": "cd desktop && bun run start",
-    "bot:build": "docker build -t wmt-notetaker-bot:latest bot",
+    "bot:start": "bash bot-engine/lab/start.sh",
+    "bot:stop": "bash bot-engine/lab/stop.sh",
     "bot:test": "bun scripts/bot-test.ts",
     "setup": "bash scripts/setup.sh"
   }

@@ -1,0 +1,100 @@
+# Attendee lab stack (project name: attendee-lab). All published ports bound to 127.0.0.1.
+# Derived from ../dev.docker-compose.yaml; one image is built and shared by all services.
+x-attendee-env: &attendee-env
+  POSTGRES_HOST: postgres
+  REDIS_URL: redis://redis:6379/5
+  DJANGO_SETTINGS_MODULE: attendee.settings.development
+  ALLOWED_HOSTS: localhost,127.0.0.1,attendee-app-local
+  STORAGE_PROTOCOL: s3
+  AWS_ENDPOINT_URL: http://minio:9000
+  AWS_DEFAULT_REGION: us-east-1
+  GOOGLE_MEET_SKIP_CAPTIONS: "true"   # WMT: no caption band in recordings; WMT Notetaker transcribes itself
+
+services:
+  attendee-app-local:
+    build: ..
+    image: attendee-lab:latest
+    env_file: ../.env
+    environment: *attendee-env
+    volumes:
+      - ..:/attendee
+    networks: [attendee_network]
+    ports:
+      - "127.0.0.1:5120:8000"
+    command: python manage.py runserver 0.0.0.0:8000
+    entrypoint: []
+    depends_on: [postgres, redis, minio]
+    restart: unless-stopped
+
+  attendee-worker-local:
+    image: attendee-lab:latest
+    env_file: ../.env
+    environment:
+      <<: *attendee-env
+      ENABLE_CHROME_SANDBOX: "false"
+    volumes:
+      - ..:/attendee
+    networks: [attendee_network]
+    command: celery -A attendee worker -l INFO
+    shm_size: "2gb"
+    depends_on: [postgres, redis, minio]
+    restart: unless-stopped
+
+  attendee-scheduler-local:
+    image: attendee-lab:latest
+    env_file: ../.env
+    environment: *attendee-env
+    volumes:
+      - ..:/attendee
+    networks: [attendee_network]
+    command: python manage.py run_scheduler
+    entrypoint: []
+    depends_on: [postgres, redis]
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15.3-alpine
+    environment:
+      POSTGRES_DB: attendee_development
+      POSTGRES_USER: attendee_development_user
+      POSTGRES_PASSWORD: attendee_development_user
+      PGDATA: /data/postgres
+    volumes:
+      - postgres:/data/postgres
+    networks: [attendee_network]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    networks: [attendee_network]
+    volumes:
+      - redis:/data/redis
+    restart: unless-stopped
+
+  # S3-compatible storage. MinIO images are no longer publicly pullable, so this is versitygw
+  # (posix backend, same as the ScreenApp lab) under the same service name/port Attendee expects.
+  minio:
+    image: versity/versitygw:v1.10.0
+    user: "1000:1000"
+    env_file: ./minio.env
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        export ROOT_ACCESS_KEY="$$MINIO_ROOT_USER" ROOT_SECRET_KEY="$$MINIO_ROOT_PASSWORD";
+        mkdir -p /tmp/iam;
+        exec versitygw --port :9000 --iam-dir /tmp/iam posix /data
+    volumes:
+      - ./data/minio:/data
+    networks: [attendee_network]
+    ports:
+      - "127.0.0.1:5121:9000"
+    restart: unless-stopped
+
+networks:
+  attendee_network:
+    driver: bridge
+
+volumes:
+  postgres:
+  redis:

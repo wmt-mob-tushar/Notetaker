@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bot, Link2, Clock, Square, Video, ArrowRight, CalendarDays, ListChecks, Sparkles, Radio, Eye } from "lucide-react";
+import { Bot, Link2, Clock, Square, Video, ArrowRight, CalendarDays, ListChecks, Sparkles, Radio } from "lucide-react";
 import { api, useData, fmtWhen, fmtDur, until } from "../api.ts";
 import { Button, Card, SectionTitle, StatusChip, isLive, Empty, Toggle, Progress, Pill, cx } from "../ui.tsx";
 
@@ -42,7 +42,7 @@ export default function Home({ state, toast }: { state: any; toast: (t: any) => 
           </form>
           <div className="mt-4 flex flex-wrap gap-2 text-xs text-mute">
             <Pill><Radio className="size-3" />Auto-join {state?.settings?.autoJoin === "off" ? "off" : `on (${state?.settings?.autoJoin || "all"})`}</Pill>
-            <Pill><Video className="size-3" />{state?.settings?.quality || "1080p"} recording</Pill>
+            <Pill><Video className="size-3" />Video + audio recording</Pill>
             <Pill><Sparkles className="size-3" />Summaries by local Claude Code</Pill>
           </div>
         </div>
@@ -121,14 +121,11 @@ export default function Home({ state, toast }: { state: any; toast: (t: any) => 
 function LiveCard({ m, toast }: { m: any; toast: (t: any) => void }) {
   const [stopping, setStopping] = useState(false);
   const elapsed = m.started_at ? Math.round((Date.now() - m.started_at) / 60000) : 0;
-  const showVnc = m.vnc_port && ["joining", "waiting_room", "recording"].includes(m.status);
   return (
     <Card className={cx("overflow-hidden", m.status === "recording" && "glow-brand")}>
       <a href={`#/meetings/${m.id}`} className="block aspect-video bg-black/60 relative">
-        {showVnc ? <iframe title="live view" className="absolute inset-0 w-full h-full pointer-events-none" src={`http://127.0.0.1:${m.vnc_port}/vnc_lite.html?autoconnect=true&view_only=true&resize=scale&scale=true`} />
-          : <div className="absolute inset-0 grid place-items-center text-mute"><div className="text-center px-6"><div className="text-sm font-medium">{m.status_detail || "Processing…"}</div>{m.stt_progress > 0 && m.status === "transcribing" && <div className="mt-3 w-56"><Progress value={m.stt_progress} /></div>}</div></div>}
+        <div className="absolute inset-0 grid place-items-center text-mute"><div className="text-center px-6"><div className="text-sm font-medium">{m.status_detail || "Processing…"}</div>{m.stt_progress > 0 && m.status === "transcribing" && <div className="mt-3 w-56"><Progress value={m.stt_progress} /></div>}</div></div>
         <div className="absolute top-3 left-3"><StatusChip status={m.status} /></div>
-        {showVnc && <div className="absolute top-3 right-3"><span className="inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[11px] text-white/80"><Eye className="size-3" />Bot's view</span></div>}
       </a>
       <div className="p-4 flex items-center gap-3">
         <div className="min-w-0 flex-1">

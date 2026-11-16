@@ -17,7 +17,7 @@ let es: EventSource | null = null;
 function ensureSSE() {
   if (es) return;
   es = new EventSource("/api/events");
-  for (const ev of ["meeting", "progress", "toast", "reminder", "calendar", "capture", "botLogin", "live"]) {
+  for (const ev of ["meeting", "progress", "toast", "reminder", "calendar", "capture"]) {
     es.addEventListener(ev, e => { const d = JSON.parse((e as MessageEvent).data); listeners.forEach(l => l(ev, d)); });
   }
   es.onerror = () => { es?.close(); es = null; setTimeout(ensureSSE, 3000); };

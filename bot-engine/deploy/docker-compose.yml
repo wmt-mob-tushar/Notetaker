@@ -1,0 +1,128 @@
+# WMT Notetaker — meeting-bot server (Attendee + WMT patches). Bot engine only; the notetaker app lives on Supabase.
+#   attendee-app        REST API (create bot, status, leave, recording, participants)
+#   attendee-worker     runs the Chrome meeting bots (one Celery task per meeting)
+#   attendee-scheduler  scheduled bots / housekeeping
+#   postgres, redis     Attendee's own database + queue (internal only)
+#   s3                  local recording storage — only with STORAGE=local (profile "local-s3")
+#   caddy               HTTPS reverse proxy exposing ONLY /api/ — profile "https"
+name: wmt-bot
+
+x-env: &env
+  DJANGO_SETTINGS_MODULE: attendee.settings.production
+  DJANGO_SSL_REQUIRE: "false"            # TLS terminates at caddy (or your own proxy)
+  POSTGRES_SSL_REQUIRE: "false"
+  DISABLE_EMAIL: "true"
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+  CREDENTIALS_ENCRYPTION_KEY: ${CREDENTIALS_ENCRYPTION_KEY}
+  ALLOWED_HOSTS: ${API_DOMAIN:-localhost},attendee-app,localhost,127.0.0.1
+  CSRF_TRUSTED_ORIGINS: https://${API_DOMAIN:-localhost}
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: attendee
+  POSTGRES_USER: attendee
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  REDIS_URL: redis://redis:6379/5
+  STORAGE_PROTOCOL: s3
+  AWS_ENDPOINT_URL: ${S3_ENDPOINT}
+  AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+  AWS_RECORDING_STORAGE_BUCKET_NAME: ${S3_BUCKET:-recordings}
+  AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+  AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+  GOOGLE_MEET_SKIP_CAPTIONS: "true"      # WMT patch: no empty caption band in recordings
+  ATTENDEE_LOG_LEVEL: INFO
+  TZ: ${TZ:-Asia/Kolkata}
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+services:
+  attendee-app:
+    build: { context: .. }               # the Attendee source folder (with WMT patches)
+    image: wmt-attendee:latest
+    environment: *env
+    command: gunicorn attendee.wsgi --bind 0.0.0.0:8000 --workers 3 --timeout 120
+    entrypoint: []
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+    volumes:
+      - ./secrets:/run/wmt
+      - ./bootstrap.py:/wmt/bootstrap.py:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: unless-stopped
+    logging: *logging
+
+  attendee-worker:
+    image: wmt-attendee:latest
+    environment:
+      <<: *env
+      ENABLE_CHROME_SANDBOX: "false"
+    command: celery -A attendee worker -l INFO --concurrency ${MAX_PARALLEL_BOTS:-4}
+    shm_size: "4gb"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: unless-stopped
+    logging: *logging
+
+  attendee-scheduler:
+    image: wmt-attendee:latest
+    environment: *env
+    command: python manage.py run_scheduler
+    entrypoint: []
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logging
+
+  postgres:
+    image: postgres:15.3-alpine
+    environment:
+      POSTGRES_DB: attendee
+      POSTGRES_USER: attendee
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${DATA_DIR:-./data}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "attendee", "-q"]
+      interval: 5s
+      retries: 30
+    restart: unless-stopped
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - ${DATA_DIR:-./data}/redis:/data
+    restart: unless-stopped
+    logging: *logging
+
+  s3:
+    profiles: ["local-s3"]
+    image: versity/versitygw:v1.10.0
+    user: "0:0"
+    environment:
+      ROOT_ACCESS_KEY: ${S3_ACCESS_KEY}
+      ROOT_SECRET_KEY: ${S3_SECRET_KEY}
+    entrypoint: ["/bin/sh", "-c", "mkdir -p /data/.iam && exec versitygw --port :9000 --iam-dir /data/.iam posix /data"]
+    ports:
+      - "${S3_BIND:-127.0.0.1}:9000:9000"
+    volumes:
+      - ${DATA_DIR:-./data}/s3:/data
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2.8.4-alpine
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${DATA_DIR:-./data}/caddy:/data
+    depends_on: [attendee-app]
+    restart: unless-stopped
+    logging: *logging

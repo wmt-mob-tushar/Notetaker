@@ -10,11 +10,9 @@ Core listens on **http://127.0.0.1:4545**. It has no login, because it only bind
 | `PUT /api/settings` | Update settings (partial) |
 | `GET /api/meetings` | Latest 200 meetings, or full-text search with `?q=` (with highlighted snippets) |
 | `POST /api/meetings` | `{url, title}`: create a meeting and send the bot |
-| `POST /api/meetings/host` | Built-in bot creates a new Meet and hosts it |
 | `GET /api/meetings/:id` | Meeting with transcript, summary, action items, email |
 | `PATCH /api/meetings/:id` | `{title}` rename the meeting · `{renameSpeaker:{from,to}}` rename a speaker everywhere |
 | `DELETE /api/meetings/:id` | Delete the meeting and its folder |
-| `GET /api/meetings/:id/live` | Live transcript lines (built-in bot) |
 | `POST /api/meetings/:id/stop` | Stop the bot (Attendee `/leave`) or the local capture |
 | `POST /api/meetings/:id/retry` | Re-send the bot, or re-run the pipeline |
 | `POST /api/meetings/:id/retranscribe` | `{mode, language}`: transcribe again |
@@ -26,7 +24,6 @@ Core listens on **http://127.0.0.1:4545**. It has no login, because it only bind
 | `GET /api/calendar/events` · `POST /api/calendar/sync` | Upcoming events · force a sync |
 | `POST /api/calendar/events/:id/auto-join` · `/join-now` | Toggle auto-join · send the bot now |
 | `GET /api/auth/google/start` · `/callback` · `POST /disconnect` | Google OAuth |
-| `POST /api/bot/login/start` · `/stop`, `GET`/`DELETE /api/bot/account` | Built-in bot's Google account sign-in |
 | `GET /api/capture/devices` · `POST /api/capture/start` · `/stop` | Local / in-person recording |
 | `POST /api/upload` | Upload an audio/video file as a meeting |
 | `GET /api/estimate` | STT estimate for a duration |
@@ -43,8 +40,6 @@ Core listens on **http://127.0.0.1:4545**. It has no login, because it only bind
 | `reminder` | `{eventId, title, start, meetingUrl, autoJoin, text}` | N minutes before a calendar meeting |
 | `calendar` | — | Calendar synced |
 | `capture` | state | Local recording started/stopped |
-| `live` | `{id, line}` | Live transcript line |
-| `botLogin` | account info | Bot account sign-in finished |
 
 ## Database
 
@@ -65,7 +60,7 @@ Core listens on **http://127.0.0.1:4545**. It has no login, because it only bind
 
 ## Attendee API used by core
 
-Base `http://127.0.0.1:5120/api/v1`, header `Authorization: Token <bot-lab/attendee/lab/.api_key>`.
+Base `http://127.0.0.1:5120/api/v1`, header `Authorization: Token <bot-engine/lab/.api_key>`.
 
 | Call | Used for |
 |---|---|

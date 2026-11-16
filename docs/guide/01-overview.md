@@ -8,7 +8,7 @@ Everything runs on your own machine. Recordings, transcripts and notes stay in `
 
 | Feature | How |
 |---|---|
-| Bot joins Google Meet | Paste a link on Home, or let the calendar auto-join. The bot engine is **Attendee** (self-hosted, local Docker); the older built-in Docker bot is kept as a fallback |
+| Bot joins Google Meet | Paste a link on Home, or let the calendar auto-join. The bot engine is **Attendee** (self-hosted, local Docker, in `bot-engine/`) |
 | Records the meeting | 1920×1080 MP4 (gallery view, H.264 + AAC) plus a 48 kHz FLAC audio track |
 | Who said what | Speaking events from the bot are matched to transcript words |
 | Multilingual transcript | Hybrid router: Parakeet (local) for English, Sarvam for Hindi and Gujarati, Groq Whisper for the rest. Fallbacks are automatic |
@@ -21,8 +21,9 @@ Everything runs on your own machine. Recordings, transcripts and notes stay in `
 ## Quick start
 
 ```bash
-cd ~/WMT/WorkSpace/Demo/bot-lab/attendee/lab && ./start.sh   # bot engine (Docker), once per boot if it is down
-cd ~/WMT/WorkSpace/Demo/wmt-notetaker && bun run core        # core + dashboard → http://localhost:4545
+cd ~/WMT/WorkSpace/Demo/wmt-notetaker
+bun run bot:start   # bot engine (Attendee in Docker); containers auto-restart after reboot
+bun run core        # core + dashboard → http://localhost:4545
 ```
 
 1. Open **http://localhost:4545**. The status panel at the bottom left should show *Bot engine*, *Claude Code* and *Transcription* in green.

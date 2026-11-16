@@ -291,8 +291,8 @@ function FoldersDiagram() {
   return (
     <Frame w={1000} h={470} title="Folders" caption="Code lives in two folders; your data lives in your home folder. Deleting a meeting in the UI removes its row and its folder.">
       {col(10, "wmt-notetaker/", "the app", "brand", [["core/", "Bun service :4545"], ["dashboard/", "React UI"], ["transcriber/", "Python STT :8766"], ["mcp/", "Claude tools"], ["prompts/", "MOM + templates"], ["bot/", "built-in bot + logo"], ["desktop/", "Electron tray"], ["docs/", "this guide"], ["scripts/", "setup · bot-test"]])}
-      {col(350, "bot-lab/attendee/", "bot engine (ELv2)", "violet", [["bots/", "Meet adapter (patched)"], ["accounts/ attendee/", "Django apps"], ["lab/", "local Docker stack"], ["lab/.api_key", "key core uses"], ["lab/data/minio/", "Attendee's S3 data"], ["deploy/", "server package"], ["MODIFIED-BY-WMT.md", "our changes"]])}
-      {col(690, "~/WMT-Notetaker/", "your data", "green", [["notetaker.sqlite", "all meetings"], ["meetings/<id>/", "mp4 · flac · transcript"], [".env", "Groq / Sarvam keys"], ["secrets/", "Google token"], ["bot-profile/", "built-in bot login"], ["mcp.json", "for claude -p"], ["core.log", "logs"]])}
+      {col(350, "wmt-notetaker/bot-engine/", "bot engine (ELv2)", "violet", [["bots/", "Meet adapter (patched)"], ["accounts/ attendee/", "Django apps"], ["lab/", "local Docker stack"], ["lab/.api_key", "key core uses"], ["lab/data/minio/", "Attendee's S3 data"], ["deploy/", "server package"], ["MODIFIED-BY-WMT.md", "our changes"]])}
+      {col(690, "~/WMT-Notetaker/", "your data", "green", [["notetaker.sqlite", "all meetings"], ["meetings/<id>/", "mp4 · flac · transcript"], [".env", "Groq / Sarvam keys"], ["secrets/", "Google token"], ["mcp.json", "for claude -p"], ["core.log", "logs"]])}
       <Arrow pts={[[310, 44], [350, 44]]} label="API" lx={330} ly={36} brand both />
       <Arrow pts={[[650, 44], [690, 44]]} />
     </Frame>
