@@ -14,7 +14,7 @@ export type SttOptions = { mode?: "hybrid" | "cloud" | "local"; language?: strin
 
 function tracksFor(m: any) {
   if (m.source === "local") {
-    const t = [];
+    const t: { file: string; speaker: string }[] = [];
     if (fs.existsSync(path.join(m.dir, "mic.flac"))) t.push({ file: "mic.flac", speaker: "Me" });
     if (fs.existsSync(path.join(m.dir, "system.flac"))) t.push({ file: "system.flac", speaker: "Others" });
     return t;

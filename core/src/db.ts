@@ -1,6 +1,7 @@
 // SQLite (bun:sqlite, WAL) shared by the core and the MCP server.
 import { Database } from "bun:sqlite";
 import { DB_PATH, DEFAULT_SETTINGS, type Settings } from "./config.ts";
+import { runMigrations } from "./migrations.ts";
 
 export const db = new Database(DB_PATH, { create: true });
 db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;");
@@ -53,6 +54,7 @@ CREATE TABLE IF NOT EXISTS emails (
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 `);
+runMigrations(db);
 
 export const now = () => Date.now();
 

@@ -14,6 +14,8 @@ import { authUrl, exchangeCode, googleAccount, disconnect, findMeetingLink } fro
 import { buildEmail, sendEmail } from "./email.ts";
 import { forceSync, sendBot, shouldAutoJoin, startScheduler } from "./scheduler.ts";
 import { audioDevices, captureState, importUpload, startCapture, stopCapture } from "./capture.ts";
+import { handleGoogleRoute } from "./gcal-routes.ts";
+import { startGoogleJobs } from "./gcal-jobs.ts";
 
 const DIST = path.join(ROOT, "dashboard/dist");
 const json = (d: unknown, status = 200) => Response.json(d, { status });
@@ -51,9 +53,13 @@ function meetingDetail(id: string) {
   return { ...m, transcript: t ? JSON.parse(t.json) : null, summary: s || null, actionItems: items, email: email || null, screens };
 }
 
-async function route(req: Request, url: URL): Promise<Response> {
+async function route(req: Request, url: URL, ip: string): Promise<Response> {
   const p = url.pathname, method = req.method;
   let m: RegExpExecArray | null;
+
+  // multi-user Google Calendar sync (sessions, OAuth, webhook, /api/calendar/events)
+  const g = await handleGoogleRoute(req, url, ip);
+  if (g) return g;
 
   if (p === "/api/events") return sse();
 
@@ -177,7 +183,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   }
 
   // ---- calendar
-  if (p === "/api/calendar/events") {
+  if (p === "/api/calendar/local-events") {   // legacy single-user calendar (desktop app); per-user events: /api/calendar/events
     const rows = db.query("SELECT * FROM calendar_events WHERE end > ? ORDER BY start LIMIT 300").all(Date.now() - 12 * 3600e3) as any[];
     return json(rows.map(r => ({ ...r, attendees: JSON.parse(r.attendees || "[]"), willJoin: shouldAutoJoin(r) })));
   }
@@ -236,10 +242,11 @@ const server = Bun.serve({
   port: PORT,
   idleTimeout: 0,
   maxRequestBodySize: 4 * 1024 * 1024 * 1024,
-  async fetch(req) {
+  async fetch(req, srv) {
     const url = new URL(req.url);
+    const ip = (process.env.TRUST_PROXY === "1" && req.headers.get("x-forwarded-for")?.split(",")[0].trim()) || srv.requestIP(req)?.address || "unknown";
     if (url.pathname.startsWith("/api/")) {
-      try { return await route(req, url); } catch (e: any) { log("api error", url.pathname, e); return bad(String(e?.message || e), 500); }
+      try { return await route(req, url, ip); } catch (e: any) { log("api error", url.pathname, e); return bad(String(e?.message || e), 500); }
     }
     // dashboard (static build)
     const f = path.join(DIST, url.pathname === "/" ? "index.html" : url.pathname);
@@ -251,6 +258,7 @@ const server = Bun.serve({
 
 log(`WMT Notetaker core on http://${server.hostname}:${server.port}`);
 startScheduler();
+startGoogleJobs();
 recoverBots();
 resumePipelines();
 stt.ensureTranscriber().then(ok => log("transcriber", ok ? "ready" : "NOT available"));

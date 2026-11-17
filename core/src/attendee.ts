@@ -240,7 +240,7 @@ async function finish(meetingId: string, botId: string, bot: any) {
 
 export async function stopAttendeeBot(meetingId: string) {
   const m = getMeeting(meetingId);
-  const botId = running.get(meetingId)?.botId || (isAttendeeMeeting(m) ? m.container.slice(PREFIX.length) : null);
+  const botId = running.get(meetingId)?.botId || (isAttendeeMeeting(m) ? m!.container.slice(PREFIX.length) : null);
   if (!botId) return false;
   log("attendee stop requested", meetingId, botId);
   try { await api("POST", `/bots/${botId}/leave`); }

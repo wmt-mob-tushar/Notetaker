@@ -15,13 +15,15 @@ export const BOT_IMAGE = process.env.BOT_IMAGE || "wmt-notetaker-bot:latest";
 for (const d of [DATA, MEETINGS, SECRETS, PROFILES]) fs.mkdirSync(d, { recursive: true });
 try { fs.chmodSync(SECRETS, 0o700); } catch {}
 
-// Load ~/WMT-Notetaker/.env (API keys) into process.env for children (transcriber).
-try {
-  for (const line of fs.readFileSync(path.join(DATA, ".env"), "utf8").split("\n")) {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, "");
-  }
-} catch {}
+// Load <repo>/.env and ~/WMT-Notetaker/.env (API keys, Google credentials) into process.env; real env vars win.
+for (const file of [path.join(ROOT, ".env"), path.join(DATA, ".env")]) {
+  try {
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, "");
+    }
+  } catch {}
+}
 
 export type Settings = {
   botName: string;

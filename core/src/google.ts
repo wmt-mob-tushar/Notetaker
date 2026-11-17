@@ -119,7 +119,7 @@ export async function syncCalendar() {
       me?.responseStatus === "declined" ? 1 : 0, Date.now());
   }
   // remove future events that disappeared from the calendar
-  const future = db.query("SELECT id FROM calendar_events WHERE provider='google' AND start > ?").all(Date.now()) as any[];
+  const future = db.query("SELECT id FROM calendar_events WHERE provider='google' AND user_id IS NULL AND start > ?").all(Date.now()) as any[];
   for (const f of future) if (!seen.includes(f.id)) db.query("DELETE FROM calendar_events WHERE id = ? AND meeting_id IS NULL").run(f.id);
   log("calendar synced", seen.length, "events");
   await inviteBot(j.items || [], tk).catch((e) => log("bot invite failed:", String(e)));

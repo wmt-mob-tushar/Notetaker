@@ -59,7 +59,7 @@ async function tick() {
     try { if (await syncCalendar()) emit("calendar", {}); } catch (e) { log("calendar:", String(e)); }
   }
   const now = Date.now();
-  const upcoming = db.query("SELECT * FROM calendar_events WHERE start BETWEEN ? AND ? AND declined = 0 ORDER BY start")
+  const upcoming = db.query("SELECT * FROM calendar_events WHERE user_id IS NULL AND start BETWEEN ? AND ? AND declined = 0 ORDER BY start")
     .all(now - 10 * 60_000, now + Math.max(s.reminderMinutes, 1) * 60_000 + 30_000) as any[];
   for (const ev of upcoming) {
     const auto = shouldAutoJoin(ev);

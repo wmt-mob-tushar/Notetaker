@@ -1,0 +1,171 @@
+// HTTP routes for Google Calendar sync. Returns null for paths it doesn't own so server.ts can fall through.
+import { randomBytes } from "node:crypto";
+import { db } from "./db.ts";
+import { log } from "./events.ts";
+import {
+  SESSION_COOKIE, clearCookie, createSession, currentUser, destroySession, parseCookies, safeEqual, setCookie, upsertUser, type User,
+} from "./auth.ts";
+import { CAL_SCOPE, consentUrl, exchangeCode, googleEnv, idTokenClaims, oauthConfigured } from "./gcal-api.ts";
+import { connectionForUser, disconnectUser, queueSync, saveConnection, syncConnection, getConnection } from "./gcal-sync.ts";
+import { rateLimit } from "./ratelimit.ts";
+
+const STATE_COOKIE = "wmt_oauth_state";
+const json = (d: unknown, status = 200, headers: Record<string, string | string[]> = {}) => {
+  const h = new Headers({ "cache-control": "no-store" });
+  for (const [k, v] of Object.entries(headers)) for (const x of [v].flat()) h.append(k, x);
+  return Response.json(d, { status, headers: h });
+};
+const err = (msg: string, status = 400) => json({ error: msg }, status);
+
+const secure = () => googleEnv().redirectUri.startsWith("https://");
+const appOrigin = () => { try { return new URL(googleEnv().redirectUri).origin; } catch { return ""; } };
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+
+/** Browser CSRF guard for state-changing calls: if an Origin header is sent it must be ours. */
+function sameOrigin(req: Request, url: URL) {
+  const o = req.headers.get("origin");
+  return !o || o === url.origin || o === appOrigin();
+}
+
+function page(title: string, body: string, status = 200, headers: Record<string, string | string[]> = {}) {
+  const h = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  for (const [k, v] of Object.entries(headers)) for (const x of [v].flat()) h.append(k, x);
+  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<body style="font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;line-height:1.5"><h2>${esc(title)}</h2>${body}</body>`, { status, headers: h });
+}
+const redirect = (to: string, headers: Record<string, string | string[]> = {}) => {
+  const h = new Headers({ location: to, "cache-control": "no-store" });
+  for (const [k, v] of Object.entries(headers)) for (const x of [v].flat()) h.append(k, x);
+  return new Response(null, { status: 302, headers: h });
+};
+
+function allowedEmail(email: string) {
+  const list = (process.env.ALLOWED_EMAIL_DOMAINS || "").split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+  return !list.length || list.includes(email.split("@")[1] || "");
+}
+
+// ---- events API -------------------------------------------------------------------------------
+function parseTime(v: string | null): number | null | undefined {
+  if (v == null || v === "") return undefined;
+  const n = /^\d{10,13}$/.test(v) ? (v.length <= 10 ? Number(v) * 1000 : Number(v)) : Date.parse(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function listEventsFor(user: User, url: URL) {
+  const from = parseTime(url.searchParams.get("from")), to = parseTime(url.searchParams.get("to"));
+  if (from === null || to === null) return err("from/to must be ISO 8601 dates or epoch milliseconds");
+  const lo = from ?? Date.now(), hi = to ?? lo + 30 * 86400e3;
+  if (hi < lo) return err("`to` must not be before `from`");
+  if (hi - lo > 400 * 86400e3) return err("Date range too large (max 400 days)");
+  const onlyMeetings = url.searchParams.get("meetings") === "1";   // only events that carry a meeting link
+  const rows = db.query(`SELECT id, google_event_id, calendar_id, title, description, start, end, all_day, timezone, status, meeting_url, platform,
+      organizer, is_organizer, attendees, html_link, updated_at_google, meeting_id, declined
+    FROM calendar_events WHERE user_id = ? AND end > ? AND start < ? ${onlyMeetings ? "AND meeting_url IS NOT NULL" : ""} ORDER BY start, id LIMIT 1000`).all(user.id, lo, hi) as any[];
+  return json(rows.map(({ organizer, attendees, is_organizer, all_day, declined, ...r }) => ({
+    ...r, organizer_email: organizer, is_organizer: !!is_organizer, all_day: !!all_day, declined: !!declined, attendees: JSON.parse(attendees || "[]"),
+  })));
+}
+
+// ---- webhook ----------------------------------------------------------------------------------
+function webhook(req: Request, ip: string): Response {
+  if (!rateLimit(`webhook:${ip}`, 300, 60_000)) return err("rate limited", 429);
+  const secret = googleEnv().webhookSecret;
+  const token = req.headers.get("x-goog-channel-token") || "";
+  if (!secret || !safeEqual(token, secret)) return err("forbidden", 403);
+  const channelId = req.headers.get("x-goog-channel-id") || "";
+  const state = req.headers.get("x-goog-resource-state") || "";
+  if (state === "sync" || !channelId) return new Response(null, { status: 200 });          // channel created; no data to fetch
+  const conn = db.query("SELECT id, resource_id, status FROM google_connections WHERE channel_id = ?").get(channelId) as { id: number; resource_id: string | null; status: string } | null;
+  const resource = req.headers.get("x-goog-resource-id");
+  if (conn && conn.status === "active" && (!resource || !conn.resource_id || resource === conn.resource_id)) queueSync(conn.id);   // notifications carry no event data: just re-sync
+  return new Response(null, { status: 200 });                                              // respond immediately; the sync runs in the background
+}
+
+// ---- main router ------------------------------------------------------------------------------
+export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"): Promise<Response | null> {
+  const p = url.pathname, method = req.method;
+
+  if (p === "/api/google/webhook" && method === "POST") return webhook(req, ip);
+
+  if (p === "/api/google/connect" && method === "GET") {
+    if (!rateLimit(`connect:${ip}`, 10, 60_000)) return err("Too many attempts, try again in a minute", 429);
+    if (!oauthConfigured()) return err("Google sign-in is not configured on this server (GOOGLE_* / TOKEN_ENCRYPTION_KEY env vars)", 503);
+    const state = randomBytes(24).toString("base64url");
+    return redirect(consentUrl(state), { "set-cookie": setCookie(STATE_COOKIE, state, { maxAge: 600, secure: secure(), path: "/api/google" }) });
+  }
+
+  if (p === "/api/google/callback" && method === "GET") {
+    if (!rateLimit(`connect:${ip}`, 20, 60_000)) return err("Too many attempts, try again in a minute", 429);
+    const clear = clearCookie(STATE_COOKIE, secure(), "/api/google");
+    const back = (q: string) => redirect(`${appOrigin()}/#/calendar?google=${q}`, { "set-cookie": clear });
+    const failPage = (title: string, msg: string, status = 400) => page(title, `<p>${esc(msg)}</p><p><a href="/api/google/connect">Reconnect Google Calendar</a></p>`, status, { "set-cookie": clear });
+
+    if (url.searchParams.get("error")) return back(url.searchParams.get("error") === "access_denied" ? "denied" : "error");
+    const state = url.searchParams.get("state") || "", cookieState = parseCookies(req.headers.get("cookie"))[STATE_COOKIE] || "";
+    if (!state || !cookieState || !safeEqual(state, cookieState)) return failPage("Sign-in expired", "The sign-in request could not be verified (it may have expired or been opened in another browser). Please try again.");
+    const code = url.searchParams.get("code") || "";
+    if (!code || code.length > 2048) return failPage("Sign-in failed", "Google did not return an authorisation code.");
+
+    try {
+      const t = await exchangeCode(code);
+      if (!(t.scope || "").split(" ").includes(CAL_SCOPE)) return failPage("Calendar access not granted", "Calendar permission wasn't granted. Reconnect and keep the calendar checkbox ticked.");
+      if (!t.refresh_token) return failPage("Reconnect needed", "Google didn't return a refresh token, so we can't keep your calendar in sync. Remove WMT Notetaker at myaccount.google.com/permissions, then reconnect.");
+      const c = idTokenClaims(t.id_token);
+      if (!c.emailVerified) return failPage("Email not verified", "Your Google account's email address isn't verified.", 403);
+      if (!allowedEmail(c.email)) return failPage("Not allowed", "This Google account's domain isn't allowed to use this site.", 403);
+      const user = upsertUser(c.sub, c.email, c.name);
+      const conn = saveConnection(user.id, c.email, t.refresh_token);
+      const s = createSession(user.id);
+      queueSync(conn.id);   // initial full sync, then the watch channel
+      return redirect(`${appOrigin()}/#/calendar?google=connected`, { "set-cookie": [clear, setCookie(SESSION_COOKIE, s.token, { maxAge: s.maxAgeSec, secure: secure() })] });
+    } catch (e) {
+      log("google callback failed:", String((e as Error).message || e).slice(0, 200));
+      return failPage("Sign-in failed", "Couldn't complete the Google sign-in. Please try again.", 502);
+    }
+  }
+
+  if (!p.startsWith("/api/google/") && !p.startsWith("/api/calendar/events")) return null;
+
+  // everything below needs a signed-in user
+  const user = currentUser(req);
+
+  if (p === "/api/google/status" && method === "GET") {
+    const conn = user ? connectionForUser(user.id) : null;
+    return json({
+      configured: oauthConfigured(),
+      user: user ? { email: user.email, name: user.name } : null,
+      connection: conn && {
+        googleEmail: conn.google_email, status: conn.status, lastSyncedAt: conn.last_synced_at, error: conn.error,
+        calendarId: conn.calendar_id, realtime: !!conn.channel_id && (conn.channel_expiration ?? Infinity) > Date.now(), channelExpiresAt: conn.channel_expiration,
+      },
+    });
+  }
+
+  if (p === "/api/calendar/events" && method === "GET") return user ? listEventsFor(user, url) : err("Sign in to view your calendar", 401);
+
+  if (p.startsWith("/api/google/") && method === "POST" && !sameOrigin(req, url)) return err("Cross-origin request blocked", 403);
+
+  if (p === "/api/google/sync" && method === "POST") {
+    if (!user) return err("Sign in first", 401);
+    if (!rateLimit(`sync:${user.id}`, 6, 60_000)) return err("Syncing too often, wait a moment", 429);
+    const conn = connectionForUser(user.id);
+    if (!conn) return err("Google Calendar isn't connected", 409);
+    if (conn.status !== "active") return err("Your Google connection needs to be reconnected", 409);
+    const r = await syncConnection(conn.id);
+    const fresh = getConnection(conn.id);
+    return json({ ok: r.ok, mode: r.mode, error: r.error, lastSyncedAt: fresh?.last_synced_at ?? null, status: fresh?.status ?? "disconnected" }, r.ok ? 200 : 502);
+  }
+
+  if (p === "/api/google/disconnect" && method === "POST") {
+    if (!user) return err("Sign in first", 401);
+    await disconnectUser(user.id);
+    return json({ ok: true });
+  }
+
+  if (p === "/api/google/logout" && method === "POST") {
+    destroySession(req);
+    return json({ ok: true }, 200, { "set-cookie": clearCookie(SESSION_COOKIE, secure()) });
+  }
+
+  return null;
+}
