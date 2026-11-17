@@ -55,11 +55,11 @@ function cells(row: string) {
 function CodeBlock({ code, lang }: { code: string; lang: string }) {
   const [done, setDone] = useState(false);
   return (
-    <div className="group relative my-4 rounded-xl border border-line bg-panel-2 overflow-hidden">
+    <div className="group relative my-4 rounded-[10px] border border-line bg-panel-2 overflow-hidden">
       <div className="flex items-center justify-between border-b border-line px-3 h-8 text-[11px] text-mute">
-        <span className="font-mono uppercase tracking-wider">{lang || "text"}</span>
+        <span className="font-mono tracking-normal">{lang || "text"}</span>
         <button className="flex items-center gap-1 hover:text-ink cursor-pointer" onClick={() => { navigator.clipboard?.writeText(code).catch(() => {}); setDone(true); setTimeout(() => setDone(false), 1400); }}>
-          {done ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}{done ? "Copied" : "Copy"}
+          {done ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}{done ? "Copied" : "Copy"}
         </button>
       </div>
       <pre className="overflow-x-auto p-4 text-[12.5px] leading-relaxed font-mono text-ink"><code>{code}</code></pre>
@@ -91,7 +91,7 @@ function blocks(lines: string[], keyBase = "b"): ReactNode[] {
     const h = /^(#{1,4})\s+(.*)$/.exec(l);
     if (h) {
       const lvl = h[1].length, text = h[2];
-      if (lvl === 1) out.push(<h1 key={key()} className="text-[28px] md:text-[32px] font-extrabold tracking-tight mb-3">{inline(text)}</h1>);
+      if (lvl === 1) out.push(<h1 key={key()} className="text-[28px] md:text-[32px] font-semibold tracking-tight mb-3">{inline(text)}</h1>);
       else if (lvl === 2) out.push(<h2 key={key()} id={slugify(text)} className="scroll-mt-6 mt-10 mb-3 text-[20px] font-bold tracking-tight border-t border-line pt-6">{inline(text)}</h2>);
       else out.push(<h3 key={key()} id={slugify(text)} className="scroll-mt-6 mt-6 mb-2 text-[16px] font-bold">{inline(text)}</h3>);
       i++; continue;
@@ -104,7 +104,7 @@ function blocks(lines: string[], keyBase = "b"): ReactNode[] {
         i++;
       }
       out.push(
-        <div key={key()} className="my-4 overflow-x-auto rounded-xl border border-line">
+        <div key={key()} className="my-4 overflow-x-auto rounded-[10px] border border-line">
           <table className="w-full text-[13px] border-collapse">
             <thead><tr className="bg-panel-2">{rows[0]?.map((c, j) => <th key={j} className="text-left font-semibold px-3 py-2 border-b border-line whitespace-nowrap">{inline(c)}</th>)}</tr></thead>
             <tbody>{rows.slice(1).map((r, ri) => <tr key={ri} className="border-b border-line last:border-0 align-top">{r.map((c, j) => <td key={j} className={cx("px-3 py-2 leading-relaxed", j === 0 ? "text-ink font-medium" : "text-mute")}>{inline(c)}</td>)}</tr>)}</tbody>
@@ -115,7 +115,7 @@ function blocks(lines: string[], keyBase = "b"): ReactNode[] {
     if (/^\s*>/.test(l)) {
       const q: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) { q.push(lines[i].replace(/^\s*>\s?/, "")); i++; }
-      out.push(<blockquote key={key()} className="my-4 rounded-xl border border-brand/30 bg-brand/8 px-4 py-3 text-[13.5px] leading-relaxed">{blocks(q, key())}</blockquote>);
+      out.push(<blockquote key={key()} className="my-4 rounded-[10px] border border-brand/30 bg-brand/8 px-4 py-3 text-[13.5px] leading-relaxed">{blocks(q, key())}</blockquote>);
       continue;
     }
     if (isList(l)) {
@@ -173,13 +173,13 @@ export default function Docs({ path }: { path: string }) {
       {/* page list */}
       <aside className="hidden lg:block w-[210px] shrink-0">
         <div className="sticky top-0 space-y-4">
-          <div className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[.08em] text-mute"><BookOpen className="size-4 text-brand-2" />Documentation</div>
+          <div className="flex items-center gap-2 text-[13px] font-semibold tracking-normal text-mute"><BookOpen className="size-4 text-brand-2" />Documentation</div>
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 size-4 text-faint" />
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search docs…" aria-label="Search docs"
               className="w-full h-9 rounded-lg border border-line bg-panel pl-8 pr-2 text-[13px] outline-none focus:border-brand/60" />
             {hits.length > 0 && (
-              <div className="absolute z-20 mt-1 w-[340px] rounded-xl border border-line bg-panel shadow-2xl p-1 max-h-[60vh] overflow-y-auto">
+              <div className="absolute z-20 mt-1 w-[340px] rounded-[10px] border border-line bg-panel shadow-2xl p-1 max-h-[60vh] overflow-y-auto">
                 {hits.map((h, i) => (
                   <a key={i} href={`#/docs/${h.p.slug}`} onClick={() => setQ("")} className="block rounded-lg px-3 py-2 hover:bg-panel-2">
                     <div className="text-[11px] font-semibold text-brand-2">{h.p.title}</div>
@@ -211,8 +211,8 @@ export default function Docs({ path }: { path: string }) {
         <div className="flex items-center gap-1 text-[12px] text-faint mb-2">Docs<ChevronRight className="size-3" /><span className="text-mute">{page.title}</span></div>
         {content}
         <div className="mt-12 grid grid-cols-2 gap-3 border-t border-line pt-6">
-          {idx > 0 ? <a href={`#/docs/${PAGES[idx - 1].slug}`} className="rounded-xl border border-line p-4 hover:bg-panel-2"><div className="text-[11px] text-faint">Previous</div><div className="font-semibold">{PAGES[idx - 1].title}</div></a> : <span />}
-          {idx < PAGES.length - 1 ? <a href={`#/docs/${PAGES[idx + 1].slug}`} className="rounded-xl border border-line p-4 text-right hover:bg-panel-2"><div className="text-[11px] text-faint">Next</div><div className="font-semibold">{PAGES[idx + 1].title}</div></a> : <span />}
+          {idx > 0 ? <a href={`#/docs/${PAGES[idx - 1].slug}`} className="rounded-[10px] border border-line p-4 hover:bg-panel-2"><div className="text-[11px] text-faint">Previous</div><div className="font-semibold">{PAGES[idx - 1].title}</div></a> : <span />}
+          {idx < PAGES.length - 1 ? <a href={`#/docs/${PAGES[idx + 1].slug}`} className="rounded-[10px] border border-line p-4 text-right hover:bg-panel-2"><div className="text-[11px] text-faint">Next</div><div className="font-semibold">{PAGES[idx + 1].title}</div></a> : <span />}
         </div>
         <p className="mt-6 text-[12px] text-faint">Source: <code className="font-mono">docs/guide/</code> in the wmt-notetaker folder. Edit the Markdown and run <code className="font-mono">bun run build</code>.</p>
       </article>
@@ -220,7 +220,7 @@ export default function Docs({ path }: { path: string }) {
       {/* on this page */}
       <aside className="hidden 2xl:block w-[200px] shrink-0">
         <div className="sticky top-0">
-          <div className="text-[11px] font-semibold uppercase tracking-[.08em] text-faint mb-2">On this page</div>
+          <div className="text-[11px] font-semibold tracking-normal text-faint mb-2">On this page</div>
           <div className="flex flex-col gap-1 border-l border-line">
             {page.headings.map(h => (
               <button key={h.id} onClick={() => jump(h.id)} className="text-left pl-3 -ml-px border-l border-transparent hover:border-brand text-[12.5px] text-mute hover:text-ink py-0.5 cursor-pointer">{h.text}</button>

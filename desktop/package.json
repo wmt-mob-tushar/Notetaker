@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "main": "main.cjs",
-  "description": "WMT Notetaker desktop shell (tray, notifications, keeps the core running)",
+  "description": "Cadence desktop shell (tray, notifications, keeps the core running)",
   "scripts": {
     "start": "electron ."
   },

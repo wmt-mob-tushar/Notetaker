@@ -19,7 +19,7 @@ export function googleEnv() {
     webhookSecret: process.env.GOOGLE_WEBHOOK_SECRET || "",
   };
 }
-/** True when OAuth can run (connect + callback). The webhook is optional: without it the 5-minute poll keeps things fresh. */
+/** True when OAuth can run (connect + callback). The webhook is optional: without it the 1-minute poll keeps things fresh. */
 export function oauthConfigured() { const e = googleEnv(); return !!(e.clientId && e.clientSecret && e.redirectUri && process.env.TOKEN_ENCRYPTION_KEY); }
 export function webhookConfigured() { const e = googleEnv(); return !!(e.webhookUrl && e.webhookSecret); }
 

@@ -1,7 +1,8 @@
 // WMT Notetaker core: local API + dashboard on http://127.0.0.1:4545
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { PORT, ROOT } from "./config.ts";
+import { PORT, ROOT, DATA } from "./config.ts";
 import { db, getMeeting, getSettings, putSettings, updateMeeting, parseMeeting } from "./db.ts";
 import { emit, sse, log } from "./events.ts";
 import { attendeeStatus } from "./attendee.ts";
@@ -12,7 +13,8 @@ import { afterCapture, resumePipelines, resummarize, importTranscript } from "./
 import { authUrl, exchangeCode, googleAccount, disconnect, findMeetingLink } from "./google.ts";
 import { buildEmail, sendEmail } from "./email.ts";
 import { forceSync, sendBot, shouldAutoJoin, startScheduler } from "./scheduler.ts";
-import { audioDevices, captureState, importUpload, startCapture, stopCapture } from "./capture.ts";
+import { modelsPresent, downloadProgress, keyStatus, setKey, testKey, installStatus, startInstall, type Provider, type ModelName } from "./setup.ts";
+import { audioDevices, captureState, importUpload, startCapture, stopCapture, pauseCapture, resumeCapture, addMarker, setMeter, backfillMixes } from "./capture.ts";
 import { handleGoogleRoute } from "./gcal-routes.ts";
 import { startGoogleJobs } from "./gcal-jobs.ts";
 
@@ -62,18 +64,54 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
 
   if (p === "/api/events") return sse();
 
+  // ---- first-run setup: cloud API keys (this computer only) and offline models (desktop app only)
+  const loopback = /^(127\.|::1$|::ffff:127\.)/.test(ip);
+  if (p === "/api/secrets/status") return json(keyStatus());
+  if (p === "/api/secrets" && method === "POST") {
+    if (!loopback) return bad("API keys can only be changed from this computer", 403);
+    try {
+      const b: any = await req.json(); const changed: Provider[] = [];
+      for (const prov of ["groq", "sarvam"] as Provider[]) if (prov in b) { setKey(prov, b[prov]); changed.push(prov); }
+      if (changed.length) stt.restartTranscriber().catch(() => {});   // the service reads keys at start
+      return json(keyStatus());
+    } catch (e: any) { return bad(e.message); }
+  }
+  if (p === "/api/secrets/test" && method === "POST") {
+    if (!loopback) return bad("Only from this computer", 403);
+    const b: any = await req.json().catch(() => ({}));
+    return json(await testKey(b.provider === "sarvam" ? "sarvam" : "groq"));
+  }
+  const desktop = process.env.WMT_DESKTOP === "1" || req.headers.get("x-wmt-desktop") === "1";
+  if (p === "/api/transcriber/install" && method === "GET") return json({ desktop, present: modelsPresent(), progress: downloadProgress(), ...installStatus() });
+  if (p === "/api/transcriber/install" && method === "POST") {
+    if (!desktop) return bad("Offline models are installed from the Cadence desktop app", 403);
+    try { const b: any = await req.json().catch(() => ({})); return json(startInstall(Array.isArray(b.models) ? (b.models as ModelName[]) : [])); } catch (e: any) { return bad(e.message); }
+  }
+
   if (p === "/api/state") {
+    const diskInfo = () => { try { const f = fs.statfsSync(DATA); return { free: f.bavail * f.bsize, total: f.blocks * f.bsize, dir: DATA }; } catch { return null; } };
     const [engines, attendee] = await Promise.all([stt.engines().catch(() => null), attendeeStatus()]);
     return json({
       settings: { ...getSettings(), googleClientSecret: getSettings().googleClientSecret ? "••••" : "" },
       attendee, engines, claude: claudeAvailable(), google: googleAccount(),
-      activeBots: activeBots(), capture: captureState(), templates: TEMPLATES,
+      activeBots: activeBots(), capture: captureState(), templates: TEMPLATES, disk: diskInfo(), models: modelsPresent(),
     });
   }
 
   if (p === "/api/settings" && method === "PUT") {
     const body: any = await req.json();
     if (body.googleClientSecret === "••••") delete body.googleClientSecret;
+    if (typeof body.saveDir === "string") {   // new recordings go here: it must be an absolute, writable folder
+      let d = body.saveDir.trim();
+      if (d.startsWith("~")) d = path.join(os.homedir(), d.slice(1));
+      if (d) {
+        if (!path.isAbsolute(d)) return bad("Use a full folder path, for example ~/Cadence/Recordings");
+        try { fs.mkdirSync(d, { recursive: true }); const t = path.join(d, `.cadence-write-test-${process.pid}`); fs.writeFileSync(t, "ok"); fs.rmSync(t); }
+        catch { return bad("That folder can't be created or written to"); }
+        d = path.resolve(d);
+      }
+      body.saveDir = d;
+    }
     putSettings(body);
     return json(getSettings());
   }
@@ -160,9 +198,23 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
   }
 
   // ---- action items
-  if (p === "/api/action-items") {
+  if (p === "/api/action-items" && method === "GET") {
     return json(db.query(`SELECT a.*, m.title AS meeting_title, m.started_at FROM action_items a JOIN meetings m ON m.id = a.meeting_id
       ORDER BY a.done, COALESCE(a.due, '9999'), a.id DESC LIMIT 500`).all());
+  }
+  if (p === "/api/action-items" && method === "POST") {   // manual item, attached to a meeting
+    const b: any = await req.json();
+    const task = String(b.task || "").trim().slice(0, 500);
+    if (!task) return bad("Write what needs to be done");
+    if (!getMeeting(String(b.meeting_id || ""))) return bad("Pick the meeting this belongs to");
+    const r = db.query("INSERT INTO action_items (meeting_id, task, owner, due, done, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(b.meeting_id, task, String(b.owner || "").trim() || null, String(b.due || "").trim() || null, Date.now());
+    emit("meeting", { id: b.meeting_id });
+    return json(db.query("SELECT * FROM action_items WHERE id = ?").get(Number(r.lastInsertRowid)));
+  }
+  if ((m = /^\/api\/action-items\/(\d+)$/.exec(p)) && method === "DELETE") {
+    db.query("DELETE FROM action_items WHERE id = ?").run(Number(m[1]));
+    emit("meeting", {});
+    return json({ ok: true });
   }
   if ((m = /^\/api\/action-items\/(\d+)$/.exec(p)) && method === "PATCH") {
     const b: any = await req.json();
@@ -208,6 +260,10 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
     try { const b: any = await req.json(); return json({ id: await startCapture(b) }); } catch (e: any) { return bad(e.message); }
   }
   if (p === "/api/capture/stop" && method === "POST") return json({ id: await stopCapture() });
+  if (p === "/api/capture/pause" && method === "POST") { try { return json(await pauseCapture()); } catch (e: any) { return bad(e.message); } }
+  if (p === "/api/capture/resume" && method === "POST") { try { return json(await resumeCapture()); } catch (e: any) { return bad(e.message); } }
+  if (p === "/api/capture/marker" && method === "POST") { try { const b: any = await req.json(); return json(addMarker(b.kind === "note" ? "note" : "marker", String(b.text || ""))); } catch (e: any) { return bad(e.message); } }
+  if (p === "/api/capture/meter" && method === "POST") { try { const b: any = await req.json(); return json(await setMeter(!!b.on, b.mode === "inperson" ? "inperson" : "local", b.mic || undefined, b.monitor || undefined)); } catch (e: any) { return bad(e.message); } }
   if (p === "/api/upload" && method === "POST") {
     const form = await req.formData();
     const file = form.get("file") as File | null;
@@ -241,6 +297,7 @@ const server = Bun.serve({
 log(`WMT Notetaker core on http://${server.hostname}:${server.port}`);
 startScheduler();
 startGoogleJobs();
+setTimeout(() => { try { backfillMixes(); } catch (e) { log("mix backfill failed", String(e)); } }, 5000);
 recoverBots();
 resumePipelines();
 stt.ensureTranscriber().then(ok => log("transcriber", ok ? "ready" : "NOT available"));

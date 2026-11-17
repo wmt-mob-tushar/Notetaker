@@ -1,9 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/** True inside the Cadence desktop app (Electron window), false in a normal browser. */
+export const isDesktop = () => typeof navigator !== "undefined" && /Electron\//.test(navigator.userAgent);
+
+/**
+ * Start the Google Calendar sign-in. In a browser it simply navigates. In the desktop app it opens the user's DEFAULT browser
+ * (where they're already signed in to Google) and waits for the sign-in to finish there, then reloads this window signed in.
+ */
+export function connectGoogle() {
+  if (!isDesktop()) { location.href = "/api/google/connect"; return; }
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, "0")).join("");
+  // the OAuth redirect URI uses "localhost", so the browser must start from the same host or its cookies won't match
+  window.open(`http://localhost:${location.port || 4545}/api/google/connect?desktop=${nonce}`);
+  const bar = document.createElement("div");
+  bar.setAttribute("role", "status");
+  bar.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;display:flex;gap:14px;align-items:center;padding:12px 16px;border-radius:10px;background:#161A23;border:1px solid #292E3A;color:#F5F6FA;font:13px Inter,system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.5)";
+  bar.innerHTML = '<span>Finish signing in with Google in your browser…</span><button style="all:unset;cursor:pointer;color:#ABA2FF">Cancel</button>';
+  document.body.appendChild(bar);
+  let done = false;
+  const stop = () => { done = true; clearInterval(t); bar.remove(); };
+  bar.querySelector("button")!.addEventListener("click", stop);
+  const t = setInterval(async () => {
+    if (done) return;
+    try { const r = await (await fetch(`/api/google/desktop-claim?nonce=${nonce}`)).json(); if (r.ok) { stop(); location.reload(); } } catch {}
+  }, 1500);
+  setTimeout(stop, 5 * 60_000);
+}
+
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const r = await fetch(path, {
     method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
-    headers: opts.body !== undefined && !(opts.body instanceof FormData) ? { "content-type": "application/json" } : undefined,
+    headers: { ...(opts.body !== undefined && !(opts.body instanceof FormData) ? { "content-type": "application/json" } : {}), ...(isDesktop() ? { "x-wmt-desktop": "1" } : {}) },
     body: opts.body instanceof FormData ? opts.body : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const j = await r.json().catch(() => ({}));
@@ -17,7 +44,7 @@ let es: EventSource | null = null;
 function ensureSSE() {
   if (es) return;
   es = new EventSource("/api/events");
-  for (const ev of ["meeting", "progress", "toast", "reminder", "calendar", "capture"]) {
+  for (const ev of ["meeting", "progress", "toast", "reminder", "calendar", "capture", "levels", "install"]) {
     es.addEventListener(ev, e => { const d = JSON.parse((e as MessageEvent).data); listeners.forEach(l => l(ev, d)); });
   }
   es.onerror = () => { es?.close(); es = null; setTimeout(ensureSSE, 3000); };

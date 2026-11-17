@@ -161,6 +161,37 @@ describe("connect + callback", () => {
     expect((await call(`/api/google/callback?code=abc&state=${state}`, { headers: { cookie } }))!.status).toBe(502);
   });
 
+  test("desktop hand-off: the browser is not signed in; the desktop window claims the session once with its nonce", async () => {
+    const nonce = "n".repeat(32);
+    const start = (await call(`/api/google/connect?desktop=${nonce}`))!;
+    const state = cookieValue(start, "wmt_oauth_state");
+    expect(cookieValue(start, "wmt_desktop")).toBe(nonce);
+    g.token = grant => grant === "authorization_code" ? tokens() : reply({ access_token: "at2", expires_in: 3600 });
+    g.list = () => reply({ nextSyncToken: "t1", items: [] });
+    const cb = (await call(`/api/google/callback?code=abc&state=${state}`, { headers: { cookie: `wmt_oauth_state=${state}; wmt_desktop=${nonce}` } }))!;
+    expect(cb.status).toBe(200);
+    expect(cb.headers.getSetCookie().some(c => c.startsWith("wmt_session=") && !/Max-Age=0/.test(c))).toBe(false);   // not signed in here
+    expect(await cb.text()).toContain("go back to Cadence");
+
+    expect(await (await call(`/api/google/desktop-claim?nonce=${"x".repeat(32)}`))!.json()).toEqual({ ok: false });   // wrong nonce
+    const claim = (await call(`/api/google/desktop-claim?nonce=${nonce}`))!;
+    expect(await claim.json()).toEqual({ ok: true });
+    expect(claim.headers.getSetCookie().some(c => c.startsWith("wmt_session=") && /HttpOnly/.test(c))).toBe(true);
+    expect(await (await call(`/api/google/desktop-claim?nonce=${nonce}`))!.json()).toEqual({ ok: false });             // single use
+  });
+
+  test("after setup is finished the callback returns to the calendar page", async () => {
+    const { putSettings } = await import("../src/db.ts");
+    putSettings({ onboarded: true });
+    try {
+      const { state, cookie } = await startFlow();
+      g.token = grant => grant === "authorization_code" ? tokens() : reply({ access_token: "at2", expires_in: 3600 });
+      g.list = () => reply({ nextSyncToken: "t1", items: [] });
+      const res = (await call(`/api/google/callback?code=abc&state=${state}`, { headers: { cookie } }))!;
+      expect(res.headers.get("location")).toBe("https://notes.test/#/calendar?google=connected");
+    } finally { putSettings({ onboarded: false }); }
+  });
+
   test("success: creates user + session, stores the token encrypted, and starts the first sync", async () => {
     const { state, cookie } = await startFlow();
     g.token = grant => grant === "authorization_code" ? tokens() : reply({ access_token: "at2", expires_in: 3600 });
@@ -168,7 +199,7 @@ describe("connect + callback", () => {
 
     const res = (await call(`/api/google/callback?code=abc&state=${state}`, { headers: { cookie } }))!;
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("https://notes.test/#/calendar?google=connected");
+    expect(res.headers.get("location")).toBe("https://notes.test/#/onboarding?google=connected");   // setup not finished: back to the setup guide
     const sess = res.headers.getSetCookie().find(c => c.startsWith("wmt_session="))!;
     expect(sess).toMatch(/HttpOnly/); expect(sess).toMatch(/SameSite=Lax/); expect(sess).toMatch(/Secure/);
     expect(res.headers.getSetCookie().some(c => c.startsWith("wmt_oauth_state=;") || /^wmt_oauth_state=; .*Max-Age=0/.test(c))).toBe(true);   // state is single-use

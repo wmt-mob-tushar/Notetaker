@@ -76,7 +76,7 @@ Everything is in one folder, `Demo/wmt-notetaker/`: the app plus the bot engine 
 
 | File | What it is |
 |---|---|
-| `bot-camera.jpg` | The WMT logo frame sent to Attendee as the bot's camera image |
+| `bot-camera.jpg` | The Cadence logo poster sent to Attendee as the bot's camera image |
 | `logo-src.jpeg` | Source logo |
 
 ### `desktop/`, Electron shell

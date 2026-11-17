@@ -44,17 +44,19 @@ export type Settings = {
   googleClientId: string;
   googleClientSecret: string;
   retentionDays: number;       // 0 = keep forever
+  saveDir: string;             // where new recordings are saved ("" = ~/WMT-Notetaker/meetings)
+  onboarded: boolean;          // the first-run setup guide was finished (or skipped)
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  botName: "WMT Notetaker",
+  botName: "Cadence Notetaker",
   autoJoin: "all",
   excludeKeywords: ["personal", "lunch", "focus time"],
   reminderMinutes: 5,
   joinBeforeSec: 60,
   lobbyTimeoutSec: 600,
   everyoneLeftSec: 15,
-  chatNotice: "Hi! WMT Notetaker is recording this meeting to share notes and action items afterwards.",
+  chatNotice: "Hi! Cadence Notetaker is recording this meeting to share notes and action items afterwards.",
   sttMode: "hybrid",
   language: "auto",
   localFallback: true,
@@ -67,4 +69,6 @@ export const DEFAULT_SETTINGS: Settings = {
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
   retentionDays: 0,
+  saveDir: "",
+  onboarded: false,
 };

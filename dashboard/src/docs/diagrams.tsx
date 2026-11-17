@@ -32,7 +32,7 @@ export function DiagramDefs() {
 
 function Frame({ w, h, title, caption, children, minW = 760 }: { w: number; h: number; title: string; caption?: string; children: ReactNode; minW?: number }) {
   return (
-    <figure className="my-6 rounded-2xl border border-line bg-panel p-4 md:p-5">
+    <figure className="my-6 rounded-[10px] border border-line bg-panel p-4 md:p-5">
       <div className="overflow-x-auto">
         <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label={title} style={{ minWidth: minW, width: "100%", height: "auto", display: "block" }}
           fontFamily="Plus Jakarta Sans, ui-sans-serif, system-ui, sans-serif">

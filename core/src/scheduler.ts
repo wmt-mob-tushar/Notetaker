@@ -17,7 +17,7 @@ export function newMeetingId(title: string) {
 }
 
 export function meetingDir(id: string) {
-  const dir = path.join(MEETINGS, id);
+  const dir = path.join(getSettings().saveDir || MEETINGS, id);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

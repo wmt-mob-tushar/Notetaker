@@ -26,7 +26,7 @@ Every meeting row has a `status`. The dashboard chip, toasts and the pipeline al
 2. **Create the bot.** Core sends `POST /api/v1/bots` to Attendee with:
    ```json
    { "meeting_url": "...", "bot_name": "WMT Notetaker",
-     "bot_image": { "type": "image/jpeg", "data": "<WMT logo base64>" },
+     "bot_image": { "type": "image/jpeg", "data": "<Cadence logo poster base64>" },
      "recording_settings": { "format": "mp4", "view": "gallery_view" },
      "automatic_leave_settings": { "waiting_room_timeout_seconds": 600,
        "only_participant_in_meeting_timeout_seconds": 15, "max_uptime_seconds": 14400 },

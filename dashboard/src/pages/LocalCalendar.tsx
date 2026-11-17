@@ -21,7 +21,7 @@ export default function LocalCalendar({ toast }: { toast: (t: any) => void }) {
     <div className="fade-in space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Calendar</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
           <p className="text-mute text-sm mt-1">{state?.google?.connected ? <>Synced from <b className="text-ink/80">{state.google.email}</b> every 2 minutes. Toggle which meetings the bot joins.</> : "Connect Google Calendar in Settings to enable auto-join and reminders."}</p>
         </div>
         <div className="flex gap-2">
@@ -39,7 +39,7 @@ export default function LocalCalendar({ toast }: { toast: (t: any) => void }) {
               <section key={day} className="grid md:grid-cols-[120px_1fr] gap-3">
                 <div className="md:pt-3">
                   <div className={cx("text-[13px] font-semibold", isToday ? "text-brand-2" : "text-mute")}>{isToday ? "Today" : d.toLocaleDateString([], { weekday: "long" })}</div>
-                  <div className="text-2xl font-extrabold">{d.getDate()} <span className="text-base font-semibold text-mute">{d.toLocaleDateString([], { month: "short" })}</span></div>
+                  <div className="text-2xl font-semibold">{d.getDate()} <span className="text-base font-semibold text-mute">{d.toLocaleDateString([], { month: "short" })}</span></div>
                 </div>
                 <Card className="divide-y divide-line">
                   {evs.map(e => {
@@ -51,7 +51,7 @@ export default function LocalCalendar({ toast }: { toast: (t: any) => void }) {
                           {new Date(e.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}<span className="text-faint"> – {new Date(e.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="font-semibold truncate flex items-center gap-2">{e.title}{now && <span className="text-[11px] text-red-300 font-semibold">● NOW</span>}</div>
+                          <div className="font-semibold truncate flex items-center gap-2">{e.title}{now && <span className="text-[11px] text-bad font-semibold">● NOW</span>}</div>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
                             <Pill><Video className="size-3" />{e.platform === "google_meet" ? "Google Meet" : e.platform === "zoom" ? "Zoom (bot soon)" : e.platform === "teams" ? "Teams (bot soon)" : "No link"}</Pill>
                             <Pill><Users className="size-3" />{e.attendees.length}</Pill>

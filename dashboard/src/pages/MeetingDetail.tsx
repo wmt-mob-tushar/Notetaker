@@ -1,74 +1,114 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Download, Sparkles, FileText, ListChecks, Mail, RefreshCw, Trash2, Square, Search, Languages, Cpu, Cloud, AlertTriangle, Send, Pencil, Check, Users, Clock, Bot } from "lucide-react";
+import { Video, Lightbulb, GitCommitHorizontal, CheckCircle2, Maximize2, VolumeX, AudioLines, ChevronRight, Play, Pause, RotateCcw, RotateCw, Volume2, Bookmark, ListTree, CalendarDays, Laptop, Download, Sparkles, FileText, ListChecks, Mail, RefreshCw, Trash2, Square, Search, Languages, Cpu, Cloud, AlertTriangle, Send, Pencil, Check, Users, Clock, Bot } from "lucide-react";
 import { api, useData, useEvents, fmtWhen, fmtDur, clock, LANG, ENGINE } from "../api.ts";
-import { Button, Card, StatusChip, isLive, Pill, Progress, Avatar, speakerColor, Empty, cx, inputCls } from "../ui.tsx";
+import { Toggle, Button, Card, StatusChip, Kbd, isLive, Pill, Progress, Avatar, speakerColor, Empty, cx, inputCls } from "../ui.tsx";
 import { Markdown } from "../md.tsx";
 
-type Tab = "summary" | "mom" | "actions" | "email";
+type Tab = "transcript" | "summary" | "mom" | "actions" | "email";
 
 export default function MeetingDetail({ id, toast }: { id: string; toast: (t: any) => void }) {
   const { data: m, reload } = useData<any>(`/api/meetings/${id}`, ["meeting"]);
   const [progress, setProgress] = useState<any>(null);
-  const [tab, setTab] = useState<Tab>("summary");
+  const [tab, setTab] = useState<Tab>("transcript");
   const [t, setT] = useState(0);
   const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
   useEvents((ev, d) => { if (ev === "progress" && d.id === id) setProgress(d); });
 
   const seek = (s: number) => { if (media.current) { media.current.currentTime = s; media.current.play().catch(() => {}); } };
 
-  if (!m) return <div className="space-y-4"><div className="h-10 w-80 rounded-lg shimmer" /><div className="h-[60vh] rounded-2xl shimmer" /></div>;
+  if (!m) return <div className="space-y-4"><div className="h-10 w-80 rounded-lg shimmer" /><div className="h-[60vh] rounded-[10px] shimmer" /></div>;
   const live = isLive(m.status);
   const segs = m.transcript?.segments || [];
   const speakers: string[] = m.transcript?.speakers || [];
   const mediaFile = m.video_file || m.audio_file;
   const src = mediaFile ? `/api/meetings/${id}/files/${mediaFile}` : null;
 
+  const panel = (k: Tab) => k === "summary" ? <SummaryTab m={m} seek={seek} />
+    : k === "mom" ? (m.summary?.mom ? <Markdown text={m.summary.mom} /> : <NoSummary m={m} />)
+    : k === "actions" ? <ActionsTab m={m} reload={reload} seek={seek} />
+    : k === "email" ? <EmailTab m={m} toast={toast} reload={reload} /> : null;
+
   return (
     <div className="fade-in space-y-5">
+      <nav className="flex items-center gap-2 text-[13px] text-faint -mt-1">
+        <a href="#/meetings" className="hover:text-ink">All Meetings</a><ChevronRight className="size-3.5" /><span className="text-ink truncate">{m.title}</span>
+      </nav>
       <div className="flex flex-wrap items-start gap-4">
-        <a href="#/meetings" className="mt-1 p-2 -ml-2 rounded-lg text-mute hover:text-ink hover:bg-panel-2" aria-label="Back"><ArrowLeft className="size-5" /></a>
         <div className="min-w-0 flex-1">
           <Title m={m} reload={reload} />
-          <div className="flex flex-wrap items-center gap-2 mt-2 text-[13px] text-mute">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-[13.5px] text-mute">
+            <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-4 text-faint" />{fmtWhen(m.started_at || m.created_at)}</span>
+            {m.duration_sec ? <span className="inline-flex items-center gap-1.5"><Clock className="size-4 text-faint" />{fmtDur(m.duration_sec)}</span> : null}
+            <span className="inline-flex items-center gap-1.5">{m.source === "bot" ? <Bot className="size-4 text-faint" /> : <Laptop className="size-4 text-faint" />}{m.source === "bot" ? "Cloud bot" : m.source === "local" ? "Desktop recorder" : m.source === "inperson" ? "In person" : "Upload"}</span>
+            {(speakers.length > 0 || m.attendees?.length > 0) && <span className="inline-flex items-center gap-1.5"><Users className="size-4 text-faint" />{speakers.length || m.attendees.length} participants</span>}
             <StatusChip status={m.status} />
-            <span className="inline-flex items-center gap-1"><Clock className="size-3.5" />{fmtWhen(m.started_at || m.created_at)}</span>
-            {m.duration_sec ? <span>· {fmtDur(m.duration_sec)}</span> : null}
             {m.language && <Pill><Languages className="size-3" />{LANG[m.language] || m.language}</Pill>}
             {m.engines && Object.keys(m.engines).map((e: string) => <Pill key={e}>{e.startsWith("groq") || e.startsWith("sarvam") ? <Cloud className="size-3" /> : <Cpu className="size-3" />}{ENGINE[e] || e}</Pill>)}
-            {speakers.length > 0 && <Pill><Users className="size-3" />{speakers.length} speakers</Pill>}
           </div>
         </div>
         <Toolbar m={m} toast={toast} />
       </div>
 
-      {m.error && <div className="flex gap-3 rounded-xl border border-red-500/30 bg-red-500/8 px-4 py-3 text-sm"><AlertTriangle className="size-5 text-red-400 shrink-0" /><div><b className="text-red-300">Something went wrong.</b> {m.error}</div></div>}
+      {m.error && <div className="flex gap-3 rounded-[10px] border border-bad/30 bg-red-500/8 px-4 py-3 text-sm"><AlertTriangle className="size-5 text-bad shrink-0" /><div><b className="text-bad">Something went wrong.</b> {m.error}</div></div>}
       {m.warnings?.length > 0 && m.status === "ready" && (
-        <details className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-[13px] text-amber-200/90">
+        <details className="rounded-[10px] border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-[13px] text-amber-200/90">
           <summary className="cursor-pointer">{m.warnings.length} note{m.warnings.length > 1 ? "s" : ""} from processing</summary>
           <ul className="mt-2 list-disc pl-5 space-y-1 text-mute">{m.warnings.slice(0, 12).map((w: string, i: number) => <li key={i}>{w}</li>)}</ul>
         </details>
       )}
       {live && <Pipeline m={m} progress={progress} />}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <div className="space-y-5 min-w-0">
-          <Card className="overflow-hidden">
-            {src ? (m.video_file
-              ? <video ref={media} src={src} controls className="w-full aspect-video bg-black" onTimeUpdate={e => setT(e.currentTarget.currentTime)} />
-              : <div className="p-5"><audio ref={media} src={src} controls className="w-full" onTimeUpdate={e => setT(e.currentTarget.currentTime)} /></div>)
-              : <div className="aspect-video grid place-items-center text-mute text-sm bg-black/30">{live ? "Recording in progress — the video appears when the meeting ends." : "No recording"}</div>}
+      {m.video_file ? (
+        /* video meeting (bot): video + who spoke when on the left, tabbed panel on the right */
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_440px] items-start">
+          <div className="space-y-5 min-w-0">
+            <VideoCard m={m} media={media} src={src} t={t} setT={setT} seek={seek} />
             {speakers.length > 0 && segs.length > 0 && <TalkTime segs={segs} speakers={speakers} duration={m.duration_sec || segs[segs.length - 1].e} t={t} seek={seek} />}
-          </Card>
-          <Tabs tab={tab} setTab={setTab} m={m} />
-          <Card className="p-5 md:p-6">
-            {tab === "summary" && <SummaryTab m={m} seek={seek} />}
-            {tab === "mom" && (m.summary?.mom ? <Markdown text={m.summary.mom} /> : <NoSummary m={m} />)}
-            {tab === "actions" && <ActionsTab m={m} reload={reload} seek={seek} />}
-            {tab === "email" && <EmailTab m={m} toast={toast} reload={reload} />}
-          </Card>
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+              <Chapters m={m} seek={seek} t={t} />
+              <FileDetails m={m} src={src} />
+            </div>
+          </div>
+          <div className="space-y-4 min-w-0 xl:sticky xl:top-[68px]">
+            <Tabs tab={tab} setTab={setTab} m={m} withTranscript />
+            {tab === "transcript"
+              ? <TranscriptPanel m={m} segs={segs} speakers={speakers} t={t} seek={seek} reload={reload} footer={<KeyMoments m={m} seek={seek} />} />
+              : <Card className="p-5">{panel(tab)}</Card>}
+          </div>
         </div>
-        <TranscriptPanel m={m} segs={segs} speakers={speakers} t={t} seek={seek} reload={reload} />
-      </div>
+      ) : (
+        <>
+          <PlayerCard m={m} media={media} src={src} audioSrc={m.audio_file ? `/api/meetings/${id}/files/${m.audio_file}` : null} t={t} setT={setT} live={live}
+            segs={segs} speakers={speakers} seek={seek} />
+          {speakers.length > 0 && segs.length > 0 && <TalkTime segs={segs} speakers={speakers} duration={m.duration_sec || segs[segs.length - 1].e} t={t} seek={seek} />}
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <Chapters m={m} seek={seek} t={t} />
+            <FileDetails m={m} src={src} />
+          </div>
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+            <div className="space-y-5 min-w-0">
+              <Tabs tab={tab === "transcript" ? "summary" : tab} setTab={setTab} m={m} />
+              <Card className="p-5 md:p-6">{panel(tab === "transcript" ? "summary" : tab)}</Card>
+            </div>
+            <TranscriptPanel m={m} segs={segs} speakers={speakers} t={t} seek={seek} reload={reload} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function KeyMoments({ m, seek }: { m: any; seek: (s: number) => void }) {
+  const topics: any[] = (m.summary?.topics || []).slice(0, 4);
+  if (!topics.length) return null;
+  const icons = [Lightbulb, GitCommitHorizontal, CheckCircle2, Lightbulb];
+  return (
+    <div className="border-t border-line-subtle px-5 py-4">
+      <div className="flex items-center gap-2 mb-2"><Sparkles className="size-4 text-brand-2" /><h3 className="text-[14px] font-semibold">Key moments</h3></div>
+      {topics.map((tp, i) => { const I = icons[i % icons.length]; return (
+        <button key={i} onClick={() => seek(toSecs(tp.start))} className="w-full flex items-center gap-3 py-2 text-left cursor-pointer text-mute hover:text-ink">
+          <span className="w-12 font-mono text-[12.5px] text-brand-2">{tp.start}</span><I className="size-3.5 text-faint shrink-0" /><span className="flex-1 truncate text-[13.5px]">{tp.title}</span><Play className="size-3 opacity-60" />
+        </button>); })}
     </div>
   );
 }
@@ -83,7 +123,7 @@ function Title({ m, reload }: { m: any; reload: () => void }) {
       <Button variant="primary"><Check className="size-4" /></Button>
     </form>
   );
-  return <h1 className="group text-2xl font-extrabold tracking-tight flex items-center gap-2">{m.title}<button onClick={() => setEdit(true)} className="opacity-0 group-hover:opacity-100 text-mute hover:text-ink cursor-pointer" aria-label="Rename"><Pencil className="size-4" /></button></h1>;
+  return <h1 className="group text-2xl font-semibold tracking-tight flex items-center gap-2">{m.title}<button onClick={() => setEdit(true)} className="opacity-0 group-hover:opacity-100 text-mute hover:text-ink cursor-pointer" aria-label="Rename"><Pencil className="size-4" /></button></h1>;
 }
 
 function Toolbar({ m, toast }: { m: any; toast: (t: any) => void }) {
@@ -102,15 +142,15 @@ function Toolbar({ m, toast }: { m: any; toast: (t: any) => void }) {
       {m.status === "failed" && <Button variant="outline" onClick={() => act("retry", {}, "Retrying…")}><RefreshCw className="size-4" />Retry</Button>}
       {!busy && m.transcript && <Button variant="outline" onClick={() => setMenu(menu === "redo" ? null : "redo")}><RefreshCw className="size-4" />Re-transcribe</Button>}
       {m.transcript && <Button variant="outline" onClick={() => setMenu(menu === "export" ? null : "export")}><Download className="size-4" />Export</Button>}
-      {!busy && <Button variant="ghost" onClick={async () => { if (confirmDelete()) { await api(`/api/meetings/${m.id}?files=1`, { method: "DELETE" }); location.hash = "/meetings"; } }} aria-label="Delete"><Trash2 className="size-4" /></Button>}
+      {!busy && <Button variant="ghost" className="bg-bad !text-white hover:bg-bad hover:brightness-110" onClick={async () => { if (confirmDelete()) { await api(`/api/meetings/${m.id}?files=1`, { method: "DELETE" }); location.hash = "/meetings"; } }} aria-label="Delete"><Trash2 className="size-4" /></Button>}
       {menu === "export" && (
-        <div className="absolute right-0 top-12 z-20 w-56 rounded-xl border border-line bg-panel p-1.5 shadow-2xl fade-in">
+        <div className="absolute right-0 top-12 z-20 w-56 rounded-[10px] border border-line bg-panel p-1.5 shadow-2xl fade-in">
           {[["recording.mp4", "Video (MP4)", !!m.video_file], [m.audio_file, "Audio", !!m.audio_file], ["transcript.txt", "Transcript (TXT)", true], ["transcript.srt", "Captions (SRT)", true], ["transcript.vtt", "Captions (VTT)", true], ["transcript.json", "Transcript (JSON)", true]]
             .filter(x => x[2]).map(([f, l]) => <a key={String(l)} href={`/api/meetings/${m.id}/files/${f === "recording.mp4" ? m.video_file : f}?download=1`} className="block rounded-lg px-3 py-2 text-sm hover:bg-panel-2">{l}</a>)}
         </div>
       )}
       {menu === "redo" && (
-        <div className="absolute right-0 top-12 z-20 w-80 rounded-xl border border-line bg-panel p-3 shadow-2xl fade-in space-y-1">
+        <div className="absolute right-0 top-12 z-20 w-80 rounded-[10px] border border-line bg-panel p-3 shadow-2xl fade-in space-y-1">
           <div className="text-[12px] text-mute px-1 pb-1">Choose how to transcribe again</div>
           {[
             { mode: "hybrid", icon: Sparkles, title: "Hybrid (recommended)", sub: `Parakeet for English · Sarvam for Indian · Groq for the rest — ${mins(est?.seconds?.parakeet)}` },
@@ -145,7 +185,7 @@ function Pipeline({ m, progress }: { m: any; progress: any }) {
         {steps.map(([k, l], i) => (
           <div key={k} className="flex items-center gap-2 shrink-0">
             <div className={cx("flex items-center gap-2 rounded-full px-3 h-8 text-[13px] font-medium",
-              i < cur ? "text-emerald-300 bg-emerald-500/10" : i === cur ? "text-ink bg-brand/15 ring-1 ring-brand/40" : "text-faint bg-panel-2")}>
+              i < cur ? "text-ok bg-ok/12" : i === cur ? "text-ink bg-brand/15 ring-1 ring-brand/40" : "text-faint bg-panel-2")}>
               {i < cur ? <Check className="size-3.5" /> : <span className={cx("size-1.5 rounded-full bg-current", i === cur && "pulse-dot")} />}{k === "joining" && m.status === "waiting_room" ? "Waiting room" : l}
             </div>
             {i < steps.length - 1 && <div className={cx("h-px w-6", i < cur ? "bg-emerald-500/40" : "bg-line")} />}
@@ -153,7 +193,7 @@ function Pipeline({ m, progress }: { m: any; progress: any }) {
         ))}
       </div>
       {m.status === "transcribing" && <div className="mt-4"><div className="flex justify-between text-[13px] mb-1.5"><span className="text-mute truncate">{progress?.message || m.status_detail}</span><span className="font-mono text-mute">{Math.round(p * 100)}%{eta ? ` · ${eta < 60 ? `${eta}s` : `${Math.round(eta / 60)} min`} left` : ""}</span></div><Progress value={p} /></div>}
-      {m.status === "summarizing" && <div className="mt-4 flex items-center gap-2 text-[13px] text-mute"><Sparkles className="size-4 text-emerald-300 animate-pulse" />Claude is reading the transcript and writing the summary, MOM and action items…</div>}
+      {m.status === "summarizing" && <div className="mt-4 flex items-center gap-2 text-[13px] text-mute"><Sparkles className="size-4 text-ok animate-pulse" />Claude is reading the transcript and writing the summary, MOM and action items…</div>}
       {m.status === "waiting_room" && <div className="mt-4 text-[13px] text-amber-200/90">The bot is in the waiting room. Ask the host to admit <b>WMT Notetaker</b>.</div>}
     </Card>
   );
@@ -166,28 +206,39 @@ function TalkTime({ segs, speakers, duration, t, seek }: { segs: any[]; speakers
     return r;
   }, [segs]);
   const total = Object.values(talk).reduce((a, b) => a + b, 0) || 1;
+  const names = Object.entries(talk).sort((a, b) => b[1] - a[1]).map(([n]) => n);
   return (
-    <div className="px-5 py-4 border-t border-line space-y-3">
-      <div className="relative h-7 rounded-md bg-panel-2 overflow-hidden cursor-pointer" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * duration); }}>
-        {segs.map((s, i) => <div key={i} className="absolute top-1 bottom-1 rounded-[2px]" style={{ left: `${(s.s / duration) * 100}%`, width: `${Math.max(0.15, ((s.e - s.s) / duration) * 100)}%`, background: speakerColor(s.speaker, speakers), opacity: .85 }} />)}
-        <div className="absolute top-0 bottom-0 w-0.5 bg-white" style={{ left: `${(t / duration) * 100}%` }} />
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-        {Object.entries(talk).sort((a, b) => b[1] - a[1]).map(([n, v]) => (
-          <span key={n} className="inline-flex items-center gap-1.5 text-[12.5px]"><span className="size-2 rounded-full" style={{ background: speakerColor(n, speakers) }} /><span>{n}</span><span className="text-faint">{Math.round((v / total) * 100)}%</span></span>
-        ))}
+    <div className="rounded-xl border border-line-subtle bg-panel p-5">
+      <div className="flex items-baseline gap-3 mb-4"><h3 className="text-[15px] font-semibold">Who spoke when</h3><span className="text-[12.5px] text-faint">Click a segment to jump the video</span></div>
+      <div className="space-y-3">
+        {names.map(n => {
+          const col = speakerColor(n, speakers);
+          return (
+            <div key={n} className="flex items-center gap-4">
+              <span className="w-[120px] shrink-0 flex items-center gap-2.5 text-[14px] truncate"><span className="size-2 rounded-full shrink-0" style={{ background: col }} />{n}</span>
+              <div className="relative h-6 flex-1 min-w-0 rounded bg-panel-2 overflow-hidden">
+                {segs.filter(s => s.speaker === n).map((s, i) => (
+                  <button key={i} onClick={() => seek(s.s)} title={`${n} · ${clock(s.s)}`} className="absolute top-0 bottom-0 cursor-pointer hover:brightness-125"
+                    style={{ left: `${(s.s / duration) * 100}%`, width: `${Math.max(0.3, ((s.e - s.s) / duration) * 100)}%`, background: col, opacity: s.e <= t ? 1 : 0.45 }} />
+                ))}
+                <span className="pointer-events-none absolute top-0 bottom-0 w-px bg-ink/80" style={{ left: `${Math.min(100, (t / duration) * 100)}%` }} />
+              </div>
+              <span className="w-10 text-right font-mono text-[12.5px] text-faint">{Math.round((talk[n] / total) * 100)}%</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-function Tabs({ tab, setTab, m }: { tab: Tab; setTab: (t: Tab) => void; m: any }) {
-  const items: [Tab, string, any, number?][] = [["summary", "Summary", Sparkles], ["mom", "MOM", FileText], ["actions", "Action items", ListChecks, m.actionItems?.length], ["email", "Email recap", Mail]];
+function Tabs({ tab, setTab, m, withTranscript }: { tab: Tab; setTab: (t: Tab) => void; m: any; withTranscript?: boolean }) {
+  const items: [Tab, string, number?][] = [...(withTranscript ? [["transcript", "Recording"] as [Tab, string]] : []), ["summary", "Summary"], ["mom", "MOM"], ["actions", "Action items", m.actionItems?.length], ["email", "Email"]];
   return (
-    <div className="flex gap-1 rounded-xl border border-line bg-panel p-1 w-fit max-w-full overflow-x-auto">
-      {items.map(([k, l, I, n]) => (
-        <button key={k} onClick={() => setTab(k)} className={cx("inline-flex items-center gap-2 rounded-lg px-3.5 h-9 text-[13.5px] font-medium cursor-pointer whitespace-nowrap", tab === k ? "bg-panel-2 text-ink" : "text-mute hover:text-ink")}>
-          <I className="size-4" />{l}{n ? <span className="rounded-full bg-brand/20 text-brand-2 text-[11px] px-1.5">{n}</span> : null}
+    <div className={cx("flex gap-1 rounded-[10px] border border-line-subtle bg-panel p-1 overflow-x-auto", withTranscript ? "w-full" : "w-fit max-w-full")}>
+      {items.map(([k, l, n]) => (
+        <button key={k} onClick={() => setTab(k)} className={cx("h-9 rounded-lg px-3.5 text-[14px] font-medium cursor-pointer whitespace-nowrap", withTranscript && "flex-1", tab === k ? "bg-panel-2 text-ink" : "text-mute hover:text-ink")}>
+          {l}{n ? <span className="text-faint"> · {n}</span> : null}
         </button>
       ))}
     </div>
@@ -245,7 +296,7 @@ function List({ title, items, tone }: { title: string; items: string[]; tone?: s
   return (
     <div>
       <h3 className="font-bold mb-2">{title}</h3>
-      <ul className="space-y-1.5">{items.map((k, i) => <li key={i} className="flex gap-2.5 text-[14px]"><span className={cx("mt-2 size-1.5 shrink-0 rounded-full", tone === "emerald" ? "bg-emerald-400" : "bg-brand-2")} /><span>{k}</span></li>)}</ul>
+      <ul className="space-y-1.5">{items.map((k, i) => <li key={i} className="flex gap-2.5 text-[14px]"><span className={cx("mt-2 size-1.5 shrink-0 rounded-full", tone === "emerald" ? "bg-ok" : "bg-brand-2")} /><span>{k}</span></li>)}</ul>
     </div>
   );
 }
@@ -265,7 +316,7 @@ function ActionsTab({ m, reload, seek }: { m: any; reload: () => void; seek: (s:
             <div className="flex flex-wrap gap-1.5 mt-1.5">
               <Pill>{a.owner || "Unassigned"}</Pill>
               {a.due && <Pill>Due {a.due}</Pill>}
-              {a.priority === "high" && <Pill className="text-red-300 border-red-500/30">High</Pill>}
+              {a.priority === "high" && <Pill className="text-bad border-bad/30">High</Pill>}
               {a.quote_ts != null && <button onClick={() => seek(a.quote_ts)} className="text-[11px] text-brand-2 font-mono cursor-pointer hover:underline">▶ {clock(a.quote_ts)}</button>}
             </div>
           </div>
@@ -283,11 +334,11 @@ function EmailTab({ m, toast, reload }: { m: any; toast: (t: any) => void; reloa
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {m.email.status === "sent" ? <Pill className="text-emerald-300 border-emerald-500/30"><Check className="size-3" />Sent {fmtWhen(m.email.sent_at)}</Pill> : m.email.status === "failed" ? <Pill className="text-red-300 border-red-500/30">Failed: {m.email.error}</Pill> : <Pill>Draft — review before sending</Pill>}
+        {m.email.status === "sent" ? <Pill className="text-ok border-emerald-500/30"><Check className="size-3" />Sent {fmtWhen(m.email.sent_at)}</Pill> : m.email.status === "failed" ? <Pill className="text-bad border-bad/30">Failed: {m.email.error}</Pill> : <Pill>Draft — review before sending</Pill>}
       </div>
       <label className="block"><div className="text-[12px] text-mute mb-1">To</div><input value={to} onChange={e => setTo(e.target.value)} className={inputCls} placeholder="name@company.com, …" /></label>
       <div className="text-[13px]"><span className="text-mute">Subject:</span> <b>{m.email.subject}</b></div>
-      <div className="rounded-xl border border-line bg-white overflow-hidden"><iframe title="email preview" srcDoc={m.email.html} className="w-full h-[460px]" /></div>
+      <div className="rounded-[10px] border border-line bg-white overflow-hidden"><iframe title="email preview" srcDoc={m.email.html} className="w-full h-[460px]" /></div>
       <div className="flex justify-end">
         <Button variant="primary" loading={sending} onClick={async () => {
           setSending(true);
@@ -300,8 +351,9 @@ function EmailTab({ m, toast, reload }: { m: any; toast: (t: any) => void; reloa
   );
 }
 
-function TranscriptPanel({ m, segs, speakers, t, seek, reload }: { m: any; segs: any[]; speakers: string[]; t: number; seek: (s: number) => void; reload: () => void }) {
+function TranscriptPanel({ m, segs, speakers, t, seek, reload, footer }: { m: any; segs: any[]; speakers: string[]; t: number; seek: (s: number) => void; reload: () => void; footer?: any }) {
   const [q, setQ] = useState("");
+  const [searching, setSearching] = useState(false);
   const [follow, setFollow] = useState(true);
   const [rename, setRename] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -314,46 +366,268 @@ function TranscriptPanel({ m, segs, speakers, t, seek, reload }: { m: any; segs:
   const shown = q ? segs.map((s, i) => [s, i] as const).filter(([s]) => s.text.toLowerCase().includes(q.toLowerCase()) || (s.speaker || "").toLowerCase().includes(q.toLowerCase())) : segs.map((s, i) => [s, i] as const);
 
   return (
-    <Card className="flex flex-col min-h-[520px] xl:h-[calc(100vh-150px)] xl:sticky xl:top-6">
-      <div className="flex items-center gap-2 p-3 border-b border-line">
-        <div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-faint" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Search transcript" className={cx(inputCls, "pl-9 h-9")} /></div>
-        <button onClick={() => setFollow(!follow)} className={cx("h-9 px-3 rounded-lg text-[12.5px] font-medium border cursor-pointer", follow ? "border-brand/40 text-brand-2 bg-brand/10" : "border-line text-mute")}>Follow</button>
+    <div className="flex flex-col min-h-[520px] xl:h-[calc(100vh-190px)] rounded-xl border border-line-subtle bg-panel overflow-hidden">
+      <div className="flex items-center gap-3 px-5 py-4">
+        <h3 className="flex-1 text-[16px] font-semibold">Transcript</h3>
+        <label className="flex items-center gap-2 text-[13px] text-mute cursor-pointer"><Toggle checked={follow} onChange={setFollow} label="Follow video" />Follow video</label>
+        <button onClick={() => { setSearching(v => !v); setQ(""); }} className={cx("size-9 grid place-items-center rounded-lg border cursor-pointer", searching ? "border-brand/50 text-brand-2" : "border-line text-mute hover:text-ink")} aria-label="Search transcript"><Search className="size-4" /></button>
       </div>
-      {speakers.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 py-2 border-b border-line">
+      {searching && <div className="px-5 pb-3"><input autoFocus value={q} onChange={e => setQ(e.target.value)} placeholder="Search transcript" className={cx(inputCls, "h-9")} /></div>}
+      {speakers.length > 1 && (
+        <div className="flex flex-wrap gap-1.5 px-5 pb-3">
           {speakers.map(s => rename === s
             ? <form key={s} onSubmit={async e => { e.preventDefault(); const to = (new FormData(e.currentTarget).get("n") as string).trim(); if (to && to !== s) { await api(`/api/meetings/${m.id}`, { method: "PATCH", body: { renameSpeaker: { from: s, to } } }); reload(); } setRename(null); }}>
                 <input name="n" autoFocus defaultValue={s} onBlur={() => setRename(null)} className="h-7 rounded-md border border-brand/50 bg-panel-2 px-2 text-[12px] w-32 outline-none" />
               </form>
-            : <button key={s} onClick={() => setRename(s)} title="Rename speaker" className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 h-7 text-[12px] hover:bg-panel-2 cursor-pointer"><span className="size-2 rounded-full" style={{ background: speakerColor(s, speakers) }} />{s}<Pencil className="size-3 text-faint" /></button>)}
+            : <button key={s} onClick={() => setRename(s)} title="Rename speaker" className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle px-2.5 h-7 text-[12px] text-mute hover:bg-panel-2 cursor-pointer"><span className="size-2 rounded-full" style={{ background: speakerColor(s, speakers) }} />{s}<Pencil className="size-3 text-faint" /></button>)}
         </div>
       )}
-      <div ref={box} className="relative flex-1 overflow-y-auto px-3 py-2" onWheel={() => follow && setFollow(false)}>
+      <div ref={box} className="relative flex-1 overflow-y-auto border-t border-line-subtle px-3 py-3 space-y-1" onWheel={() => follow && setFollow(false)}>
         {segs.length === 0 ? <Empty icon={<Bot className="size-5" />} title={isLive(m.status) ? "Transcript appears after the meeting" : "No transcript"} text={isLive(m.status) ? "Recording is saved locally first, then transcribed with the hybrid engine." : undefined} />
           : shown.map(([s, i]) => {
-            const prev = segs[i - 1];
-            const head = !prev || prev.speaker !== s.speaker || s.s - prev.e > 30;
-            const active = i === activeIdx;
+            const active = i === activeIdx, col = speakerColor(s.speaker, speakers);
             return (
-              <div key={i} data-i={i} className={cx("rounded-lg px-2.5 py-1.5 transition-colors", active && "bg-panel-2")}>
-                {head && (
-                  <div className="flex items-center gap-2 mt-2 mb-1">
-                    {s.speaker ? <Avatar name={s.speaker} color={speakerColor(s.speaker, speakers)} /> : null}
-                    <span className="text-[13px] font-semibold">{s.speaker || "Speaker"}</span>
-                    <button onClick={() => seek(s.s)} className="font-mono text-[11.5px] text-faint hover:text-brand-2 cursor-pointer">{clock(s.s)}</button>
-                    {s.lang && s.lang !== "en" && <span className="text-[10.5px] uppercase tracking-wide text-faint border border-line rounded px-1">{s.lang}</span>}
-                  </div>
-                )}
-                <p className="text-[14px] leading-[1.7] text-ink/90">
+              <div key={i} data-i={i} onClick={() => seek(s.s)} className={cx("rounded-[10px] border px-4 py-3 cursor-pointer transition-colors", active ? "border-brand/40 bg-brand/12" : "border-transparent hover:bg-panel-2/60")}>
+                <div className="flex items-center gap-2.5">
+                  <span className="size-2 rounded-full shrink-0" style={{ background: col }} />
+                  <span className="text-[14px] font-semibold">{s.speaker || "Speaker"}</span>
+                  {s.lang && s.lang !== "en" && <span className="text-[10.5px] uppercase text-faint border border-line rounded px-1">{s.lang}</span>}
+                  <span className="flex-1" />
+                  <span className={cx("font-mono text-[12px]", active ? "text-brand-2" : "text-faint")}>{clock(s.s)}</span>
+                </div>
+                <p className="mt-1.5 text-[14.5px] leading-[1.6] text-ink/90">
                   {s.words?.length ? s.words.map((w: any, j: number) => (
-                    <span key={j} onClick={() => seek(w.s)} className={cx("cursor-pointer rounded-[3px] hover:bg-panel-2", active && t >= w.s && t < w.e + 0.05 && "word-active", w.p < 0.5 && "word-low")}>{w.w} </span>
+                    <span key={j} onClick={e => { e.stopPropagation(); seek(w.s); }} className={cx("rounded-[3px]", active && t >= w.s && t < w.e + 0.05 && "word-active", w.p < 0.5 && "word-low")}>{w.w} </span>
                   )) : s.text}
                 </p>
               </div>
             );
           })}
       </div>
-    </Card>
+      {footer}
+    </div>
   );
 }
 
+const hms = (x: number) => { x = Math.max(0, Math.floor(x || 0)); const h = Math.floor(x / 3600), mi = Math.floor((x % 3600) / 60), se = x % 60; return `${h ? h + ":" : ""}${String(mi).padStart(h ? 2 : 1, "0")}:${String(se).padStart(2, "0")}`; };
+const toSecs = (x: string) => { const p = String(x).split(":").map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : (p[0] || 0) * 60 + (p[1] || 0); };
+
+/** Peaks of the recording (decoded in the browser). Skipped for large files to keep the page light. */
+function usePeaks(url: string | null, n = 400) {
+  const [peaks, setPeaks] = useState<number[] | null>(null);
+  useEffect(() => {
+    setPeaks(null);
+    if (!url) return;
+    let dead = false, ctx: AudioContext | null = null;
+    (async () => {
+      try {
+        const head = await fetch(url, { method: "HEAD" });
+        if (!head.ok || Number(head.headers.get("content-length") || 0) > 60e6) return;
+        const buf = await (await fetch(url)).arrayBuffer();
+        ctx = new AudioContext();
+        const ab = await ctx.decodeAudioData(buf);
+        const ch = ab.getChannelData(0), step = Math.max(1, Math.floor(ch.length / n)), out: number[] = [];
+        for (let i = 0; i < n; i++) { let mx = 0; for (let j = i * step; j < Math.min(ch.length, (i + 1) * step); j += 8) mx = Math.max(mx, Math.abs(ch[j])); out.push(mx); }
+        if (!dead) setPeaks(out);   // raw 0…1 amplitudes; callers scale them
+      } catch { /* no waveform: the scrub bar still works */ }
+      finally { ctx?.close().catch(() => {}); }
+    })();
+    return () => { dead = true; };
+  }, [url]);
+  return peaks;
+}
+
+function PlayerCard({ m, media, src, audioSrc, t, setT, live, segs, speakers, seek }: any) {
+  const rawPeaks = usePeaks(audioSrc || (m.video_file ? null : src));
+  const base = `/api/meetings/${m.id}/files/`;
+  const micPeaks = usePeaks(m.source === "local" ? base + "mic.flac" : null);
+  const sysPeaks = usePeaks(m.source === "local" ? base + "system.flac" : null);
+  const peaks = rawPeaks && (() => { const top = Math.max(...rawPeaks, 0.001); return rawPeaks.map(v => v / top); })();
+  const abs = (a: number[] | null) => a && a.map(v => Math.min(1, v * 2));   // tracks share one scale so a quiet mic looks quiet
+  const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [vol, setVol] = useState(0.8);
+  const [dur, setDur] = useState(m.duration_sec || 0);
+  const total = dur || m.duration_sec || 1;
+  const el = media.current as HTMLMediaElement | null;
+  useEffect(() => { if (el) { el.playbackRate = rate; el.volume = vol; } }, [rate, vol, el, src]);
+  const toggle = () => { if (!el) return; el.paused ? el.play().catch(() => {}) : el.pause(); };
+  const jump = (d: number) => { if (el) el.currentTime = Math.min(total, Math.max(0, el.currentTime + d)); };
+  const scrub = (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); if (el) el.currentTime = ((e.clientX - r.left) / r.width) * total; };
+  const pct = Math.min(100, (t / total) * 100);
+  const topics: any[] = m.summary?.topics || [];
+  // as many bars as fit (one per 4 px): a fixed count collapses to zero-width bars in a narrow card
+  const wrap = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState(120);
+  useEffect(() => {
+    const e = wrap.current; if (!e) return;
+    const f = () => setCols(Math.max(20, Math.floor(e.clientWidth / 4)));
+    f(); const ro = new ResizeObserver(f); ro.observe(e); return () => ro.disconnect();
+  }, [src]);
+  const fit = (raw: number[]) => Array.from({ length: cols }, (_, i) => { const a = Math.floor(i * raw.length / cols), b = Math.max(a + 1, Math.floor((i + 1) * raw.length / cols)); let mx = 0; for (let j = a; j < b; j++) mx = Math.max(mx, raw[j]); return mx; });
+  const bars = fit(peaks || Array.from({ length: 400 }, () => 0.12));
+  const tracks = [{ name: "Microphone", sub: "mic.flac", peaks: abs(micPeaks), color: "var(--accent)" }, { name: "System audio", sub: "system.flac", peaks: abs(sysPeaks), color: "var(--blue)" }].filter(x => x.peaks);
+  const mediaProps = { ref: media, src: src || undefined, onTimeUpdate: (e: any) => setT(e.currentTarget.currentTime), onLoadedMetadata: (e: any) => setDur(e.currentTarget.duration || 0), onPlay: () => setPlaying(true), onPause: () => setPlaying(false) };
+  return (
+    <div className="rounded-xl border border-line-subtle bg-panel overflow-hidden">
+      {src && m.video_file && <video {...mediaProps} onClick={toggle} className="w-full aspect-video bg-black cursor-pointer" />}
+      {src && !m.video_file && <audio {...mediaProps} className="hidden" />}
+      {!src && <div className="aspect-[16/6] grid place-items-center text-mute text-sm bg-bg/40">{live ? "Recording in progress — the recording appears when the meeting ends." : "No recording"}</div>}
+      {src && (
+        <div className="p-5 space-y-4">
+          <div className="grid gap-4 md:grid-cols-[170px_minmax(0,1fr)] items-center">
+            <div>
+              <div className="text-[14px] font-semibold">Combined mix</div>
+              <div className="text-[12px] text-faint">{m.video_file ? "Recording · audio + video" : "Playback track"}</div>
+              <div className="mt-3 font-mono text-[26px] tabular-nums">{hms(t)}<span className="text-[13px] text-faint"> / {hms(total)}</span></div>
+            </div>
+            <div className="min-w-0">
+              {topics.length > 0 && (
+                <div className="relative h-7 mb-2">{topics.map((tp, i) => { const a = toSecs(tp.start), b = topics[i + 1] ? toSecs(topics[i + 1].start) : total; const on = t >= a && t < b;
+                  return <button key={i} onClick={() => seek(a)} title={tp.title} className={cx("absolute top-0 h-full truncate rounded-md px-2 text-left text-[11.5px] cursor-pointer", on ? "bg-brand/20 text-brand-2" : "bg-panel-2 text-faint hover:text-ink")} style={{ left: `${(a / total) * 100}%`, width: `calc(${((b - a) / total) * 100}% - 3px)` }}>{tp.title}</button>; })}</div>
+              )}
+              <div ref={wrap} className="relative h-[72px] cursor-pointer" onClick={scrub}>
+                <div className="absolute inset-0 flex items-center gap-[2px]">
+                  {bars.map((v, i) => <span key={i} className="flex-1 min-w-[1px] rounded-full" style={{ height: `${Math.max(6, v * 100)}%`, background: i / bars.length * 100 <= pct ? "var(--accent)" : "var(--panel-3)" }} />)}
+                </div>
+                <span className="absolute top-0 bottom-0 w-px bg-bad" style={{ left: `${pct}%` }} />
+              </div>
+              <div className="h-1 rounded-full bg-panel-3 mt-2 overflow-hidden"><div className="h-full bg-brand" style={{ width: `${pct}%` }} /></div>
+            </div>
+          </div>
+          {tracks.length > 0 && (
+            <div className="space-y-2">
+              {tracks.map(tr => (
+                <div key={tr.name} className="grid gap-4 md:grid-cols-[170px_minmax(0,1fr)] items-center">
+                  <div className="rounded-lg bg-panel-2 px-3 py-2"><div className="flex items-center gap-2 text-[12.5px] font-semibold"><span className="w-[3px] h-4 rounded-full" style={{ background: tr.color }} />{tr.name}</div><div className="text-[11px] text-faint mt-0.5">{tr.sub}</div></div>
+                  <div className="relative h-11 min-w-0 cursor-pointer" onClick={scrub}>
+                    <div className="absolute inset-0 flex items-center gap-[2px]">{fit(tr.peaks!).map((v, i) => <span key={i} className="flex-1 min-w-[1px] rounded-full" style={{ height: `${Math.max(5, v * 100)}%`, background: i / cols * 100 <= pct ? tr.color : "var(--panel-3)", opacity: i / cols * 100 <= pct ? 1 : 0.8 }} />)}</div>
+                    <span className="absolute top-0 bottom-0 w-px bg-bad" style={{ left: `${pct}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-line-subtle">
+            <select value={rate} onChange={e => setRate(Number(e.target.value))} className="h-9 rounded-lg border border-line-subtle bg-panel-2 px-2 font-mono text-[13px] outline-none">
+              {[0.75, 1, 1.25, 1.5, 2].map(r => <option key={r} value={r}>{r}×</option>)}
+            </select>
+            <span className="flex-1" />
+            <button onClick={() => jump(-10)} className="size-10 grid place-items-center rounded-full text-mute hover:text-ink hover:bg-panel-2 cursor-pointer" aria-label="Back 10 seconds"><RotateCcw className="size-[18px]" /></button>
+            <button onClick={toggle} className="size-12 grid place-items-center rounded-full bg-ink text-bg cursor-pointer" aria-label={playing ? "Pause" : "Play"}>{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current ml-0.5" />}</button>
+            <button onClick={() => jump(10)} className="size-10 grid place-items-center rounded-full text-mute hover:text-ink hover:bg-panel-2 cursor-pointer" aria-label="Forward 10 seconds"><RotateCw className="size-[18px]" /></button>
+            <span className="flex-1" />
+            <Volume2 className="size-4 text-mute" />
+            <input type="range" min={0} max={1} step={0.01} value={vol} onChange={e => setVol(Number(e.target.value))} className="w-28 accent-[var(--accent)]" aria-label="Volume" />
+            <span className="w-9 text-right font-mono text-[12px] text-faint">{Math.round(vol * 100)}%</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Chapters({ m, seek, t }: { m: any; seek: (s: number) => void; t: number }) {
+  const topics: any[] = m.summary?.topics || [];
+  const [marks, setMarks] = useState<any[]>([]);
+  useEffect(() => { fetch(`/api/meetings/${m.id}/files/markers.json`).then(r => r.ok ? r.json() : []).then(setMarks).catch(() => {}); }, [m.id]);
+  const items = [...topics.map(tp => ({ at: toSecs(tp.start), label: tp.title, kind: "chapter" as const })), ...marks.map(x => ({ at: x.t as number, label: x.text as string, kind: x.kind as "marker" | "note" }))].sort((a, b) => a.at - b.at);
+  return (
+    <section className="min-w-0">
+      <div className="flex items-baseline gap-3 mb-3"><h2 className="text-[15px] font-semibold">Chapters &amp; markers</h2>{items.length > 0 && <span className="text-[13px] text-faint">{topics.length} chapter{topics.length === 1 ? "" : "s"}{marks.length ? `, ${marks.length} marker${marks.length === 1 ? "" : "s"}` : ""}</span>}</div>
+      {items.length === 0 ? <div className="rounded-[10px] border border-line-subtle bg-panel px-4 py-6 text-[13px] text-mute">Chapters appear here once the notes are generated.</div> : (
+        <div>
+          {items.map((it, i) => { const nxt = items[i + 1]?.at ?? Infinity; const on = t >= it.at && t < nxt;
+            return (
+              <button key={i} onClick={() => seek(it.at)} className={cx("w-full flex items-center gap-4 rounded-lg px-3 h-[50px] text-left cursor-pointer", on ? "bg-panel-2" : "hover:bg-panel-2/60")}>
+                <span className={cx("w-14 font-mono text-[13px]", it.kind === "chapter" ? (on ? "text-brand-2" : "text-faint") : "text-warn")}>{hms(it.at)}</span>
+                {it.kind === "chapter" ? <ListTree className="size-3.5 text-faint shrink-0" /> : it.kind === "note" ? <FileText className="size-3.5 text-faint shrink-0" /> : <Bookmark className="size-3.5 text-faint shrink-0" />}
+                <span className="flex-1 truncate text-[14px]">{it.kind === "chapter" ? it.label : `${it.kind === "note" ? "Note" : "Marker"} · “${it.label}”`}</span>
+                {on && <Play className="size-3 text-brand-2 fill-current" />}
+              </button>
+            ); })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function FileDetails({ m, src }: { m: any; src: string | null }) {
+  const [size, setSize] = useState<number | null>(null);
+  useEffect(() => { setSize(null); if (!src) return; fetch(src, { method: "HEAD" }).then(r => setSize(Number(r.headers.get("content-length") || 0) || null)).catch(() => {}); }, [src]);
+  const rows: [string, string][] = [
+    ["Size", size ? `${(size / 1e6).toFixed(1)} MB` : "—"],
+    ["Duration", m.duration_sec ? hms(m.duration_sec) : "—"],
+    ["Format", (m.video_file || m.audio_file || "—").split(".").pop()?.toUpperCase() || "—"],
+    ["Tracks", m.source === "local" ? "2 (mic + system)" : m.source === "bot" ? "Combined (bot)" : "1"],
+    ["Recorded", fmtWhen(m.started_at || m.created_at)],
+    ["Language", m.language ? LANG[m.language] || m.language : "—"],
+    ["Engine", m.engines ? Object.keys(m.engines).map((e: string) => ENGINE[e] || e).join(", ") : "—"],
+  ];
+  return (
+    <aside className="rounded-xl border border-line-subtle bg-panel p-5 h-fit">
+      <h3 className="text-[15px] font-semibold mb-3">File details</h3>
+      <dl className="space-y-2.5 text-[13px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3"><dt className="w-20 text-faint shrink-0">{k}</dt><dd className="font-mono text-[12.5px] break-words">{v}</dd></div>)}</dl>
+    </aside>
+  );
+}
+
+function VideoCard({ m, media, src, t, setT, seek }: any) {
+  const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [vol, setVol] = useState(1);
+  const [audioOnly, setAudioOnly] = useState(false);
+  const [dur, setDur] = useState(m.duration_sec || 0);
+  const total = dur || m.duration_sec || 1;
+  const el = media.current as HTMLVideoElement | null;
+  useEffect(() => { if (el) { el.playbackRate = rate; el.volume = vol; } }, [rate, vol, el, src]);
+  const toggle = () => { if (el) (el.paused ? el.play().catch(() => {}) : el.pause()); };
+  const jump = (d: number) => { if (el) el.currentTime = Math.min(total, Math.max(0, el.currentTime + d)); };
+  const topics: any[] = m.summary?.topics || [];
+  const chapters = topics.length ? topics.map((tp, i) => ({ a: toSecs(tp.start), b: topics[i + 1] ? toSecs(topics[i + 1].start) : total, title: tp.title as string })) : [{ a: 0, b: total, title: "" }];
+  const lead = chapters[0].a > 0;
+  if (lead) chapters.unshift({ a: 0, b: chapters[0].a, title: "" });
+  const ci = Math.max(0, chapters.findIndex(c => t >= c.a && t < c.b));
+  const next = chapters[ci + 1];
+  const speeds = [0.75, 1, 1.25, 1.5, 2];
+  const ctl = "size-9 grid place-items-center rounded-lg text-mute hover:text-ink hover:bg-panel-2 cursor-pointer";
+  return (
+    <div className="rounded-xl border border-line-subtle bg-panel overflow-hidden">
+      <div className="p-3">
+        {src ? <video ref={media} src={src} onClick={toggle} onTimeUpdate={e => setT(e.currentTarget.currentTime)} onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+          className={cx("w-full rounded-lg bg-black cursor-pointer", audioOnly ? "h-0 opacity-0 pointer-events-none" : "aspect-video")} />
+          : <div className="aspect-video grid place-items-center rounded-lg bg-bg/60 text-mute text-sm">No recording</div>}
+        {audioOnly && <div className="grid place-items-center h-40 rounded-lg bg-bg/60 text-mute"><div className="text-center"><AudioLines className="size-8 mx-auto text-brand-2" /><div className="text-[13px] mt-2">Audio only · {m.title}</div></div></div>}
+      </div>
+      <div className="px-5 pb-4 space-y-3">
+        <div>
+          <div className="flex gap-1">
+            {chapters.map((c, i) => {
+              const fill = Math.min(1, Math.max(0, (t - c.a) / Math.max(1, c.b - c.a)));
+              return <button key={i} onClick={() => seek(c.a)} title={c.title} className="h-1.5 rounded-full bg-panel-3 overflow-hidden cursor-pointer" style={{ flex: Math.max(1, c.b - c.a) }}><span className="block h-full rounded-full bg-brand" style={{ width: `${fill * 100}%` }} /></button>;
+            })}
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-4 text-[12.5px] text-mute">
+            <span className="truncate">{chapters[ci]?.title ? `Chapter ${ci + (lead ? 0 : 1)} · ${chapters[ci].title}` : ""}</span>
+            {next?.title && <span className="truncate text-faint">Next: {next.title} at {hms(next.a)}</span>}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button onClick={toggle} className="size-11 grid place-items-center rounded-full bg-ink text-bg cursor-pointer" aria-label={playing ? "Pause" : "Play"}>{playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current ml-0.5" />}</button>
+          <button onClick={() => jump(-10)} className={ctl} aria-label="Back 10 seconds"><RotateCcw className="size-[18px]" /></button>
+          <button onClick={() => jump(10)} className={ctl} aria-label="Forward 10 seconds"><RotateCw className="size-[18px]" /></button>
+          <button onClick={() => setVol(v => (v > 0 ? 0 : 1))} className={ctl} aria-label="Mute">{vol > 0 ? <Volume2 className="size-[18px]" /> : <VolumeX className="size-[18px]" />}</button>
+          <span className="ml-1 font-mono text-[14px] tabular-nums">{hms(t)} <span className="text-faint">/ {hms(total)}</span></span>
+          <span className="flex-1" />
+          <div className="inline-flex rounded-lg bg-panel-2 p-0.5">
+            {([["Video", false, Video], ["Audio only", true, AudioLines]] as [string, boolean, any][]).map(([l, v, I]) => (
+              <button key={l} onClick={() => setAudioOnly(v)} className={cx("h-8 inline-flex items-center gap-1.5 rounded-md px-3 text-[13px] cursor-pointer", audioOnly === v ? "bg-panel-3 text-ink" : "text-mute hover:text-ink")}><I className="size-3.5" />{l}</button>
+            ))}
+          </div>
+          <button onClick={() => setRate(r => speeds[(speeds.indexOf(r) + 1) % speeds.length])} className="h-9 px-2.5 rounded-lg font-mono text-[13px] text-mute hover:text-ink hover:bg-panel-2 cursor-pointer" aria-label="Playback speed">{rate}×</button>
+          <button onClick={() => el?.requestFullscreen?.()} className={ctl} aria-label="Fullscreen"><Maximize2 className="size-[18px]" /></button>
+        </div>
+      </div>
+    </div>
+  );
+}

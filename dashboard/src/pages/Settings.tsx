@@ -7,7 +7,7 @@ function Section({ icon, title, desc, children }: { icon: ReactNode; title: stri
   return (
     <Card className="p-6">
       <div className="flex gap-3 mb-5">
-        <div className="size-9 rounded-xl bg-brand/12 text-brand-2 grid place-items-center shrink-0">{icon}</div>
+        <div className="size-9 rounded-[10px] bg-brand/12 text-brand-2 grid place-items-center shrink-0">{icon}</div>
         <div><h2 className="font-bold">{title}</h2><p className="text-[13px] text-mute">{desc}</p></div>
       </div>
       <div className="space-y-5">{children}</div>
@@ -16,19 +16,19 @@ function Section({ icon, title, desc, children }: { icon: ReactNode; title: stri
 }
 function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
-    <div className="flex flex-wrap gap-1 rounded-xl border border-line bg-panel-2/50 p-1 w-fit">
+    <div className="flex flex-wrap gap-1 rounded-[10px] border border-line bg-panel-2/50 p-1 w-fit">
       {options.map(([k, l]) => <button key={k} type="button" onClick={() => onChange(k)} className={cx("px-3 h-8 rounded-lg text-[13px] font-medium cursor-pointer", value === k ? "bg-panel text-ink shadow" : "text-mute hover:text-ink")}>{l}</button>)}
     </div>
   );
 }
-const Dot = ({ ok }: { ok: boolean }) => ok ? <Check className="size-4 text-emerald-400" /> : <X className="size-4 text-red-400" />;
+const Dot = ({ ok }: { ok: boolean }) => ok ? <Check className="size-4 text-ok" /> : <X className="size-4 text-bad" />;
 
 export default function Settings({ state, toast }: { state: any; toast: (t: any) => void }) {
   const [s, setS] = useState<any>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => { if (state?.settings && !dirty) setS(state.settings); }, [state]);
-  if (!s) return <div className="h-96 rounded-2xl shimmer" />;
+  if (!s) return <div className="h-96 rounded-[10px] shimmer" />;
   const set = (k: string, v: any) => { setS({ ...s, [k]: v }); setDirty(true); };
 
   async function save() {
@@ -42,11 +42,11 @@ export default function Settings({ state, toast }: { state: any; toast: (t: any)
   return (
     <div className="fade-in space-y-6 max-w-4xl pb-24">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-mute text-sm mt-1">Everything runs on this computer. Recordings live in <span className="font-mono text-ink/80">~/WMT-Notetaker</span>.</p>
       </div>
 
-      <Section icon={<Bot className="size-5" />} title="Meeting bot" desc="How WMT Notetaker joins and records Google Meet.">
+      <Section icon={<Bot className="size-5" />} title="Meeting bot" desc="How Cadence Notetaker joins and records Google Meet.">
         <div className="grid sm:grid-cols-2 gap-4">
           <Field label="Bot display name"><input className={inputCls} value={s.botName} onChange={e => set("botName", e.target.value)} /></Field>
         </div>
@@ -58,7 +58,7 @@ export default function Settings({ state, toast }: { state: any; toast: (t: any)
       </Section>
 
       <Section icon={<CalendarDays className="size-5" />} title="Calendar & auto-join" desc="Reminders before meetings, and which meetings the bot joins on its own.">
-        <div className="rounded-xl border border-line bg-panel-2/40 p-4 space-y-3">
+        <div className="rounded-[10px] border border-line bg-panel-2/40 p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex-1 min-w-60"><div className="font-medium text-sm">Google account</div><div className="text-[12.5px] text-mute">{state?.google?.connected ? `Connected as ${state.google.email} (Calendar read + Gmail send)` : "Used for Google Calendar and sending recap emails."}</div></div>
             {state?.google?.connected ? <Button variant="outline" onClick={async () => { await api("/api/auth/google/disconnect", { body: {} }); location.reload(); }}>Disconnect</Button>
@@ -80,7 +80,7 @@ export default function Settings({ state, toast }: { state: any; toast: (t: any)
 
       <Section icon={<Languages className="size-5" />} title="Transcription" desc="Recordings are saved first, then transcribed. Hybrid picks the best engine for each language.">
         <Field label="Mode"><Seg value={s.sttMode} options={[["hybrid", "Hybrid (recommended)"], ["cloud", "Cloud only"], ["local", "Offline only"]]} onChange={v => set("sttMode", v)} /></Field>
-        <div className="rounded-xl border border-line overflow-hidden text-[13px]">
+        <div className="rounded-[10px] border border-line overflow-hidden text-[13px]">
           <div className="grid grid-cols-[1.2fr_1fr] bg-panel-2/60 px-4 py-2 font-semibold text-mute"><span>Detected language</span><span>Engine ({s.sttMode})</span></div>
           {(s.sttMode === "hybrid" ? [["English", "Parakeet v2 · local, free"], ["Other European", "Parakeet v3 · local, free"], ["Hindi, Gujarati & Indian", "Sarvam saaras:v4"], ["Anything else", "Groq Whisper turbo"]]
             : s.sttMode === "cloud" ? [["Hindi, Gujarati & Indian", "Sarvam saaras:v4"], ["Everything else", "Groq Whisper large-v3"]]
@@ -110,7 +110,7 @@ export default function Settings({ state, toast }: { state: any; toast: (t: any)
         <div className="flex items-center gap-2 text-sm"><Dot ok={!!state?.claude} />{state?.claude ? "Claude Code CLI found" : "Claude Code CLI not found — install it and sign in"}</div>
         <label className="flex items-center gap-3 text-sm"><Toggle checked={s.autoSummarize} onChange={v => set("autoSummarize", v)} />Write notes automatically after every meeting</label>
         <Field label="Default template"><Seg value={s.summaryTemplate} options={[["standard", "Standard"], ["client_call", "Client call"], ["standup", "Stand-up"], ["sprint_planning", "Sprint"], ["interview", "Interview"]]} onChange={v => set("summaryTemplate", v)} /></Field>
-        <div className="rounded-xl bg-panel-2/60 p-3 text-[12.5px]">
+        <div className="rounded-[10px] bg-panel-2/60 p-3 text-[12.5px]">
           <div className="text-mute mb-1.5">Ask Claude about your meetings from any Claude Code session:</div>
           <div className="flex items-center gap-2"><code className="flex-1 font-mono text-[12px] truncate">{mcpCmd}</code><button className="text-mute hover:text-ink cursor-pointer" onClick={() => navigator.clipboard.writeText(mcpCmd)} aria-label="Copy"><Copy className="size-4" /></button></div>
         </div>
@@ -126,7 +126,7 @@ export default function Settings({ state, toast }: { state: any; toast: (t: any)
       </Section>
 
       {dirty && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 md:left-[calc(50%+116px)] z-40 flex items-center gap-3 rounded-2xl border border-line bg-panel px-4 py-3 shadow-2xl fade-in">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 md:left-[calc(50%+116px)] z-40 flex items-center gap-3 rounded-[10px] border border-line bg-panel px-4 py-3 shadow-2xl fade-in">
           <span className="text-sm text-mute">Unsaved changes</span>
           <Button variant="ghost" size="sm" onClick={() => { setS(state.settings); setDirty(false); }}>Discard</Button>
           <Button variant="primary" size="sm" loading={saving} onClick={save}>Save</Button>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { RefreshCw, CalendarDays, Video, Users, ExternalLink, Unplug, Radio, AlertTriangle, ChevronLeft, ChevronRight, Bot } from "lucide-react";
-import { api, useData, until } from "../api.ts";
+import { api, useData, until, connectGoogle } from "../api.ts";
 import { Button, Card, Empty, Pill, StatusChip, cx } from "../ui.tsx";
 import LocalCalendar from "./LocalCalendar.tsx";
 
@@ -60,7 +60,7 @@ function EventRow({ e, ctx }: { e: any; ctx: Ctx }) {
     <div className={cx("flex flex-wrap items-center gap-4 px-5 py-4", past && "opacity-50")}>
       <div className="w-32 shrink-0 font-mono text-[13px]">{timeRange(e)}</div>
       <div className="min-w-0 flex-1">
-        <div className="font-semibold truncate flex items-center gap-2">{e.title}{live && <span className="text-[11px] text-red-300 font-semibold">● NOW</span>}</div>
+        <div className="font-semibold truncate flex items-center gap-2">{e.title}{live && <span className="text-[11px] text-bad font-semibold">● NOW</span>}</div>
         <div className="flex flex-wrap items-center gap-1.5 mt-1">
           <Pill><Users className="size-3" />{e.attendees.length} attendee{e.attendees.length === 1 ? "" : "s"}</Pill>
           {e.is_organizer ? <Pill>You host</Pill> : null}
@@ -93,7 +93,7 @@ function DayGroup({ day, events, ctx }: { day: string; events: any[]; ctx: Ctx }
     <section className="grid md:grid-cols-[120px_1fr] gap-3">
       <div className="md:pt-3">
         <div className={cx("text-[13px] font-semibold", isToday ? "text-brand-2" : "text-mute")}>{isToday ? "Today" : d.toLocaleDateString([], { weekday: "long" })}</div>
-        <div className="text-2xl font-extrabold">{d.getDate()} <span className="text-base font-semibold text-mute">{d.toLocaleDateString([], { month: "short" })}</span></div>
+        <div className="text-2xl font-semibold">{d.getDate()} <span className="text-base font-semibold text-mute">{d.toLocaleDateString([], { month: "short" })}</span></div>
       </div>
       <Card className="divide-y divide-line">{events.map(e => <EventRow key={e.id} e={e} ctx={ctx} />)}</Card>
     </section>
@@ -185,13 +185,13 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
     return (
       <div className="fade-in space-y-8">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Calendar</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
           <p className="text-mute text-sm mt-1">Your Google Calendar meetings, kept up to date automatically.</p>
         </div>
         <Card><Empty icon={<CalendarDays className="size-5" />} title="Connect Google Calendar"
           text={gs.configured ? "We only request read access to your calendar events." : "Google sign-in isn't configured on this server yet (see .env.example)."}
-          action={gs.configured ? <a href="/api/google/connect"><Button variant="primary">Connect Google Calendar</Button></a> : undefined} /></Card>
-        {legacy && <div className="space-y-3"><div className="text-[13px] font-semibold uppercase tracking-[.08em] text-mute">Local account</div><LocalCalendar toast={toast} /></div>}
+          action={gs.configured ? <a href="/api/google/connect" onClick={e => { e.preventDefault(); connectGoogle(); }}><Button variant="primary">Connect Google Calendar</Button></a> : undefined} /></Card>
+        {legacy && <div className="space-y-3"><div className="text-[13px] font-semibold tracking-normal text-mute">Local account</div><LocalCalendar toast={toast} /></div>}
       </div>
     );
   }
@@ -214,26 +214,26 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
     <div className="fade-in space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Calendar</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Calendar</h1>
           <p className="text-mute text-sm mt-1">
             {conn ? <>Meetings from <b className="text-ink/80">{conn.googleEmail}</b> · last synced {ago(conn.lastSyncedAt)} · times in {tz}</> : "Loading…"}
           </p>
         </div>
         {conn && (
           <div className="flex flex-wrap items-center gap-2">
-            {!needs && <Pill className={conn.realtime ? "" : "opacity-70"}><Radio className="size-3" />{conn.realtime ? "Live updates" : "Updates every 5 min"}</Pill>}
+            {!needs && <Pill className={conn.realtime ? "" : "opacity-70"}><Radio className="size-3" />{conn.realtime ? "Live updates" : "Auto-sync every minute"}</Pill>}
             {needs
-              ? <a href="/api/google/connect"><Button variant="primary">Reconnect</Button></a>
+              ? <a href="/api/google/connect" onClick={e => { e.preventDefault(); connectGoogle(); }}><Button variant="primary">Reconnect</Button></a>
               : <Button variant="outline" loading={busy === "sync"} onClick={sync}><RefreshCw className="size-4" />Sync now</Button>}
             <Button variant="ghost" loading={busy === "disconnect"} onClick={disconnect}><Unplug className="size-4" />Disconnect</Button>
           </div>
         )}
       </div>
 
-      {needs && <Card className="p-4 flex items-start gap-3 border-amber-500/40"><AlertTriangle className="size-5 text-amber-400 shrink-0 mt-0.5" />
+      {needs && <Card className="p-4 flex items-start gap-3 border-amber-500/40"><AlertTriangle className="size-5 text-warn shrink-0 mt-0.5" />
         <div className="text-sm"><b>Google access needs to be renewed.</b><div className="text-mute mt-0.5">{conn.error || "Your authorisation expired or was revoked."} Click Reconnect to resume syncing.</div></div></Card>}
       {!needs && conn?.error && <Card className="p-4 text-sm text-mute">Last sync problem: {conn.error}</Card>}
-      {error && !needs && <Card className="p-4 text-sm text-red-300">{error}</Card>}
+      {error && !needs && <Card className="p-4 text-sm text-bad">{error}</Card>}
 
       {!needs && conn && <>
         {/* view switcher + date stepper */}

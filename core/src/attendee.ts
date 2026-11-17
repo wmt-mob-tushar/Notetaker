@@ -84,7 +84,7 @@ export async function startAttendeeBot(meetingId: string) {
   }
   const body: any = {
     meeting_url: m.meeting_url,
-    bot_name: s.botName || "WMT Notetaker",
+    bot_name: s.botName || "Cadence Notetaker",
     recording_settings: { format: "mp4", view: "gallery_view" },
     automatic_leave_settings: {
       waiting_room_timeout_seconds: s.lobbyTimeoutSec || 600,

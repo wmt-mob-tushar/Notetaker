@@ -213,7 +213,7 @@ export function syncConnection(connId: number): Promise<SyncResult> {
 /** Fire-and-forget (webhooks, post-connect). */
 export function queueSync(connId: number) { syncConnection(connId).catch(e => log("google queueSync", String(e))); }
 
-/** The 5-minute safety net: incremental sync for every active connection (3 at a time). */
+/** The periodic (1-minute) sync: incremental sync for every active connection (3 at a time). */
 export async function syncAllActive(): Promise<void> {
   const ids = (db.query("SELECT id FROM google_connections WHERE status = 'active'").all() as { id: number }[]).map(r => r.id);
   for (let i = 0; i < ids.length; i += 3) await Promise.all(ids.slice(i, i + 3).map(id => syncConnection(id)));

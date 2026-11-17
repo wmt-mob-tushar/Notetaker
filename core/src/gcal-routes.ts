@@ -1,6 +1,6 @@
 // HTTP routes for Google Calendar sync. Returns null for paths it doesn't own so server.ts can fall through.
 import { randomBytes } from "node:crypto";
-import { db } from "./db.ts";
+import { db, getSettings } from "./db.ts";
 import { log } from "./events.ts";
 import {
   SESSION_COOKIE, clearCookie, createSession, currentUser, destroySession, parseCookies, safeEqual, setCookie, upsertUser, type User,
@@ -93,23 +93,45 @@ function webhook(req: Request, ip: string): Response {
   return new Response(null, { status: 200 });                                              // respond immediately; the sync runs in the background
 }
 
+// ---- desktop sign-in hand-off ---------------------------------------------------------------------
+// The desktop app opens Google sign-in in the user's default browser (their real Google session). When the OAuth callback
+// finishes there, the session is parked under a one-time nonce that only the desktop window knows; it then claims it
+// and gets the session cookie for its own window.
+const DESKTOP_COOKIE = "wmt_desktop";
+const NONCE_RE = /^[A-Za-z0-9_-]{24,100}$/;
+const desktopClaims = new Map<string, { token: string; maxAgeSec: number; exp: number }>();
+const purgeClaims = () => { for (const [k, v] of desktopClaims) if (v.exp < Date.now()) desktopClaims.delete(k); };
+
 // ---- main router ------------------------------------------------------------------------------
 export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"): Promise<Response | null> {
   const p = url.pathname, method = req.method;
 
   if (p === "/api/google/webhook" && method === "POST") return webhook(req, ip);
 
+  if (p === "/api/google/desktop-claim" && method === "GET") {
+    if (!rateLimit(`claim:${ip}`, 120, 60_000)) return err("rate limited", 429);
+    const nonce = url.searchParams.get("nonce") || "";
+    const c = NONCE_RE.test(nonce) ? desktopClaims.get(nonce) : undefined;
+    if (!c || c.exp < Date.now()) return json({ ok: false });
+    desktopClaims.delete(nonce);   // one use
+    return new Response(JSON.stringify({ ok: true }), { headers: { "content-type": "application/json", "set-cookie": setCookie(SESSION_COOKIE, c.token, { maxAge: c.maxAgeSec, secure: secure() }) } });
+  }
+
   if (p === "/api/google/connect" && method === "GET") {
     if (!rateLimit(`connect:${ip}`, 10, 60_000)) return err("Too many attempts, try again in a minute", 429);
     if (!oauthConfigured()) return err("Google sign-in is not configured on this server (GOOGLE_* / TOKEN_ENCRYPTION_KEY env vars)", 503);
     const state = randomBytes(24).toString("base64url");
-    return redirect(consentUrl(state), { "set-cookie": setCookie(STATE_COOKIE, state, { maxAge: 600, secure: secure(), path: "/api/google" }) });
+    const nonce = url.searchParams.get("desktop") || "";
+    const cookies = [setCookie(STATE_COOKIE, state, { maxAge: 600, secure: secure(), path: "/api/google" })];
+    if (NONCE_RE.test(nonce)) cookies.push(setCookie(DESKTOP_COOKIE, nonce, { maxAge: 600, secure: secure(), path: "/api/google" }));
+    return redirect(consentUrl(state), { "set-cookie": cookies });
   }
 
   if (p === "/api/google/callback" && method === "GET") {
     if (!rateLimit(`connect:${ip}`, 20, 60_000)) return err("Too many attempts, try again in a minute", 429);
-    const clear = clearCookie(STATE_COOKIE, secure(), "/api/google");
-    const back = (q: string) => redirect(`${appOrigin()}/#/calendar?google=${q}`, { "set-cookie": clear });
+    const clear = [clearCookie(STATE_COOKIE, secure(), "/api/google"), clearCookie(DESKTOP_COOKIE, secure(), "/api/google")];
+    const landing = () => (getSettings().onboarded ? "/#/calendar" : "/#/onboarding");   // mid-setup: return to the setup guide, not the calendar page
+    const back = (q: string) => redirect(`${appOrigin()}${landing()}?google=${q}`, { "set-cookie": clear });
     const failPage = (title: string, msg: string, status = 400) => page(title, `<p>${esc(msg)}</p><p><a href="/api/google/connect">Reconnect Google Calendar</a></p>`, status, { "set-cookie": clear });
 
     if (url.searchParams.get("error")) return back(url.searchParams.get("error") === "access_denied" ? "denied" : "error");
@@ -129,7 +151,12 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
       const conn = saveConnection(user.id, c.email, t.refresh_token);
       const s = createSession(user.id);
       queueSync(conn.id);   // initial full sync, then the watch channel
-      return redirect(`${appOrigin()}/#/calendar?google=connected`, { "set-cookie": [clear, setCookie(SESSION_COOKIE, s.token, { maxAge: s.maxAgeSec, secure: secure() })] });
+      const nonce = parseCookies(req.headers.get("cookie"))[DESKTOP_COOKIE] || "";
+      if (NONCE_RE.test(nonce)) {   // started from the desktop app: hand the session to it instead of signing this browser in
+        purgeClaims(); desktopClaims.set(nonce, { token: s.token, maxAgeSec: s.maxAgeSec, exp: Date.now() + 10 * 60_000 });
+        return page("Connected", `<p>Google Calendar is connected as <b>${esc(c.email)}</b>.</p><p>You can close this tab and go back to Cadence.</p>`, 200, { "set-cookie": clear });
+      }
+      return redirect(`${appOrigin()}${landing()}?google=connected`, { "set-cookie": [...clear, setCookie(SESSION_COOKIE, s.token, { maxAge: s.maxAgeSec, secure: secure() })] });
     } catch (e) {
       log("google callback failed:", String((e as Error).message || e).slice(0, 200));
       return failPage("Sign-in failed", "Couldn't complete the Google sign-in. Please try again.", 502);

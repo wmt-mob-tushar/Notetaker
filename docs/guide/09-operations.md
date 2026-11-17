@@ -50,7 +50,7 @@ bun run bot:start                               # builds + starts Attendee (firs
 | Stuck on *In waiting room* | Nobody admitted **WMT Notetaker**. The bot gives up after the lobby timeout (default 10 min) |
 | *Nobody else was in the meeting* | The bot leaves 15 s after everyone else is gone, so it records nothing if it joins an empty call |
 | Black band / mirrored logo in the video | The WMT patches are missing. Check `bot-engine/MODIFIED-BY-WMT.md`, then restart the worker |
-| *Transcription* red | The transcriber didn't start. See `~/WMT-Notetaker/transcriber.log`; run `transcriber/setup.sh`; check the API keys in `.env` |
+| *Transcription* red | The transcriber didn't start. See `~/WMT-Notetaker/transcriber.log`; run `transcriber/setup.sh` (installs the offline engines and downloads their models, about 3 GB; `--no-models` skips the download); check the API keys in `.env` |
 | Notes missing, warning *Summary: …* | `claude` isn't on PATH or isn't signed in. Run `claude login`; see the meeting's `claude.log` |
 | Dashboard *not reachable* after reboot | Core isn't auto-started. Run `bun run core` (or use the desktop app) |
 | Disk filling up | Recordings are ~450 MB per hour, and Attendee keeps its own copy in `bot-engine/lab/data/minio`. Delete old meetings in the UI |
