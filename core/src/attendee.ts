@@ -1,6 +1,6 @@
-// Attendee engine: the WMT Notetaker bot is run by a local Attendee stack (bot-lab/attendee/lab,
-// API on 127.0.0.1:5120). Attendee consumes every remote WebRTC audio track itself, so Meet audio
-// is always decoded and recorded — the problem our built-in Docker bot had.
+// Bot engine: the WMT Notetaker bot is run by a local Attendee stack (bot-engine/lab, API on
+// 127.0.0.1:5120). Attendee consumes every remote WebRTC audio track itself, so Meet audio is
+// always decoded and recorded.
 // We keep our identity: bot name from Settings and the WMT logo as the bot's camera.
 // After the call: MP4 is copied from Attendee's S3 into the meeting folder, audio.flac is extracted,
 // speakers.jsonl / roster.json are written from Attendee's participant data, then our pipeline runs.
@@ -11,10 +11,10 @@ import { getMeeting, getSettings, updateMeeting } from "./db.ts";
 import { emit, log } from "./events.ts";
 
 const ROOT = path.resolve(import.meta.dir, "../..");                       // wmt-notetaker/
-const LAB = process.env.ATTENDEE_LAB || path.resolve(ROOT, "../bot-lab/attendee/lab");
+const LAB = process.env.ATTENDEE_LAB || path.join(ROOT, "bot-engine/lab");
 export const ATTENDEE_URL = (process.env.ATTENDEE_URL || "http://127.0.0.1:5120").replace(/\/$/, "");
 const S3_ENDPOINT = process.env.ATTENDEE_S3 || "http://127.0.0.1:5121";
-const LOGO = path.join(ROOT, "bot/assets/camera-1280x720.jpg");
+const LOGO = path.join(ROOT, "core/assets/bot-camera.jpg");
 const PREFIX = "attendee:";
 
 const running = new Map<string, { timer: Timer; botId: string; last: string; busy: boolean }>();
@@ -65,7 +65,7 @@ async function all(p: string) {
 export async function attendeeStatus() {
   if (!apiKey()) return { ok: false, reason: `No Attendee API key (${path.join(LAB, ".api_key")})` };
   try { await api("GET", "/bots?page_size=1"); return { ok: true, reason: "" }; }
-  catch (e: any) { return { ok: false, reason: `Attendee not reachable at ${ATTENDEE_URL} — run bot-lab/attendee/lab/start.sh (${String(e?.message || e).slice(0, 120)})` }; }
+  catch (e: any) { return { ok: false, reason: `Attendee not reachable at ${ATTENDEE_URL} — run bot-engine/lab/start.sh (${String(e?.message || e).slice(0, 120)})` }; }
 }
 
 export const isAttendeeMeeting = (m: any) => typeof m?.container === "string" && m.container.startsWith(PREFIX);
@@ -106,7 +106,7 @@ export async function startAttendeeBot(meetingId: string) {
     emit("meeting", { id: meetingId });
     return;
   }
-  updateMeeting(meetingId, { status: "joining", status_detail: "Attendee engine", container: PREFIX + bot.id, vnc_port: null, started_at: Date.now(), error: null });
+  updateMeeting(meetingId, { status: "joining", status_detail: "Attendee engine", container: PREFIX + bot.id, started_at: Date.now(), error: null });
   emit("meeting", { id: meetingId });
   log("attendee bot created", meetingId, bot.id);
   track(meetingId, bot.id);
@@ -228,7 +228,7 @@ async function finish(meetingId: string, botId: string, bot: any) {
 
   const left = (bot.events || []).find((e: any) => e.type === "left_meeting");
   updateMeeting(meetingId, {
-    status: "finalizing", status_detail: null, container: null, vnc_port: null,
+    status: "finalizing", status_detail: null, container: null,
     ended_at: left ? Date.parse(left.created_at) : Date.now(),
     duration_sec: durationSec, video_file: "recording.mp4", audio_file: audioOk ? "audio.flac" : null,
   });

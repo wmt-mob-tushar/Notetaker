@@ -6,13 +6,11 @@ export const ROOT = path.resolve(import.meta.dir, "../..");            // wmt-no
 export const DATA = process.env.WMT_DATA || path.join(os.homedir(), "WMT-Notetaker");
 export const MEETINGS = path.join(DATA, "meetings");
 export const SECRETS = path.join(DATA, "secrets");
-export const PROFILES = path.join(DATA, "bot-profile");
 export const DB_PATH = path.join(DATA, "notetaker.sqlite");
 export const PORT = Number(process.env.PORT || 4545);
 export const TRANSCRIBER_PORT = Number(process.env.TRANSCRIBER_PORT || 8766);
-export const BOT_IMAGE = process.env.BOT_IMAGE || "wmt-notetaker-bot:latest";
 
-for (const d of [DATA, MEETINGS, SECRETS, PROFILES]) fs.mkdirSync(d, { recursive: true });
+for (const d of [DATA, MEETINGS, SECRETS]) fs.mkdirSync(d, { recursive: true });
 try { fs.chmodSync(SECRETS, 0o700); } catch {}
 
 // Load <repo>/.env and ~/WMT-Notetaker/.env (API keys, Google credentials) into process.env; real env vars win.
@@ -27,19 +25,12 @@ for (const file of [path.join(ROOT, ".env"), path.join(DATA, ".env")]) {
 
 export type Settings = {
   botName: string;
-  botEngine: "attendee" | "builtin";   // attendee = local Attendee stack (bot-lab/attendee/lab); builtin = our Docker bot
-  botEmail: string;        // the signed-in bot account's address (added to invites)
-  inviteBot: boolean;      // add botEmail to the invites of meetings the bot will join
-  botAuthenticated: boolean;
   autoJoin: "all" | "hosted" | "external" | "off";
   excludeKeywords: string[];
   reminderMinutes: number;
   joinBeforeSec: number;
-  quality: "1080p" | "720p";
   lobbyTimeoutSec: number;
-  aloneTimeoutSec: number;
   everyoneLeftSec: number;
-  liveTranscript: boolean;
   chatNotice: string;
   sttMode: "hybrid" | "cloud" | "local";
   language: string;            // auto | mixed | en | hi | gu
@@ -57,19 +48,12 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   botName: "WMT Notetaker",
-  botEngine: "attendee",
-  botEmail: "",
-  inviteBot: true,
-  botAuthenticated: true,
   autoJoin: "all",
   excludeKeywords: ["personal", "lunch", "focus time"],
   reminderMinutes: 5,
   joinBeforeSec: 60,
-  quality: "1080p",
   lobbyTimeoutSec: 600,
-  aloneTimeoutSec: 600,
   everyoneLeftSec: 15,
-  liveTranscript: true,
   chatNotice: "Hi! WMT Notetaker is recording this meeting to share notes and action items afterwards.",
   sttMode: "hybrid",
   language: "auto",

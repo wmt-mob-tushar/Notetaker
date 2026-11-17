@@ -230,9 +230,6 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
         )}
       </div>
 
-      {state && state.botAccount === false && <Card className="p-4 flex items-start gap-3 border-amber-500/40"><Bot className="size-5 text-amber-400 shrink-0 mt-0.5" />
-        <div className="text-sm"><b>The bot isn't signed in to a Google account.</b>
-          <div className="text-mute mt-0.5">It would join as an anonymous guest, and Google Workspace meetings (like your company's) usually refuse guests (error 403). <a href="#/settings" className="underline text-ink/80">Sign in the bot account in Settings</a> so it can join.</div></div></Card>}
       {needs && <Card className="p-4 flex items-start gap-3 border-amber-500/40"><AlertTriangle className="size-5 text-amber-400 shrink-0 mt-0.5" />
         <div className="text-sm"><b>Google access needs to be renewed.</b><div className="text-mute mt-0.5">{conn.error || "Your authorisation expired or was revoked."} Click Reconnect to resume syncing.</div></div></Card>}
       {!needs && conn?.error && <Card className="p-4 text-sm text-mute">Last sync problem: {conn.error}</Card>}

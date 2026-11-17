@@ -67,7 +67,7 @@ export default function MeetingDetail({ id, toast }: { id: string; toast: (t: an
             {tab === "email" && <EmailTab m={m} toast={toast} reload={reload} />}
           </Card>
         </div>
-        {live && !segs.length ? <LiveTranscript m={m} /> : <TranscriptPanel m={m} segs={segs} speakers={speakers} t={t} seek={seek} reload={reload} />}
+        <TranscriptPanel m={m} segs={segs} speakers={speakers} t={t} seek={seek} reload={reload} />
       </div>
     </div>
   );
@@ -357,33 +357,3 @@ function TranscriptPanel({ m, segs, speakers, t, seek, reload }: { m: any; segs:
   );
 }
 
-/** Live captions while the bot is in the call: ~6 s chunks transcribed by Groq, pushed over SSE. */
-function LiveTranscript({ m }: { m: any }) {
-  const [segs, setSegs] = useState<any[]>([]);
-  const box = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  useEffect(() => { api(`/api/meetings/${m.id}/live`).then(setSegs).catch(() => {}); }, [m.id]);
-  useEvents((ev, d) => { if (ev === "live" && d.id === m.id) setSegs(s => s.some(x => x.i === d.seg.i) ? s : [...s, d.seg]); });
-  useEffect(() => { const el = box.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [segs.length]);
-  const names = [...new Set(segs.map(s => s.speaker).filter(Boolean))] as string[];
-  return (
-    <Card className="flex flex-col min-h-[420px] max-h-[calc(100vh-180px)] xl:sticky xl:top-5">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
-        <div className="flex items-center gap-2 font-semibold"><span className="size-2 rounded-full bg-red-500 pulse-dot" />Live transcript</div>
-        <span className="text-[12px] text-mute">{m.status === "recording" ? "updates every few seconds" : "starts when recording begins"}</span>
-      </div>
-      <div ref={box} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }} className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
-        {segs.length === 0
-          ? <div className="h-full grid place-items-center text-center text-sm text-mute px-6">{m.status === "recording" ? "Listening… lines appear here a few seconds after someone speaks." : "Waiting for the bot to be in the call."}</div>
-          : segs.map(s => (
-            <div key={s.i} className="flex gap-3">
-              <span className="font-mono text-[11px] text-mute pt-1 w-10 shrink-0">{clock(s.start)}</span>
-              <div className="min-w-0">
-                {s.speaker && <div className="text-[12px] font-semibold mb-0.5" style={{ color: speakerColor(s.speaker, names) }}>{s.speaker}</div>}
-                <p className="text-[14px] leading-relaxed">{s.text}</p>
-              </div>
-            </div>))}
-      </div>
-    </Card>
-  );
-}

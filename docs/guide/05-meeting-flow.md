@@ -56,31 +56,20 @@ Every meeting row has a `status`. The dashboard chip, toasts and the pipeline al
 - **Host controls → Meeting access** must be **Open**, or Google shows *"You can't join this video call"* (`fatal_error / ui_element_not_found`);
 - someone must admit the bot from the waiting room.
 
-## Built-in engine (fallback)
-
-With **Settings → Bot engine → Built-in Docker bot**, core runs `docker run wmtbot-<id>` from the `wmt-notetaker-bot` image. That bot:
-- can use a **signed-in Google account** (`~/WMT-Notetaker/bot-profile`), which skips the waiting room inside your Workspace;
-- writes `status.json`, `meta.json`, `speakers.jsonl` and `roster.json` into the mounted meeting folder;
-- respawns up to 2 times when Google refuses a guest;
-- offers a live transcript and a noVNC live view.
-
-It's kept for those features. Attendee is the default because its audio capture is reliable.
-
 ## Files in a meeting folder
 
 `~/WMT-Notetaker/meetings/<YYYYMMDD-HHMM-title>/`
 
 | File | Written by | Content |
 |---|---|---|
-| `recording.mp4` | Attendee (copied by core) / built-in bot | 1920×1080 H.264 + AAC |
+| `recording.mp4` | Attendee (copied by core) | 1920×1080 H.264 + AAC |
 | `audio.flac` | core (ffmpeg) | 48 kHz mono audio sent to the transcriber |
-| `speakers.jsonl` | core / bot | `{"t": ms since recording start, "name": "...", "on": true|false}` per line |
-| `roster.json` | core / bot | `[{"name": "...", "host": true}]`, merged into attendees |
+| `speakers.jsonl` | core | `{"t": ms since recording start, "name": "...", "on": true|false}` per line |
+| `roster.json` | core | `[{"name": "...", "host": true}]`, merged into attendees |
 | `participant-events.json`, `attendee-bot.json` | core | Raw Attendee data, for debugging |
 | `transcript.json` | transcriber | Segments with words, timestamps, speaker, language, engines used |
 | `transcript.srt` / `.vtt` / `.txt` | transcriber | Subtitle and plain-text exports |
 | `claude.log` | core | Claude Code output for the summary run |
-| `status.json`, `meta.json`, `container.log` | built-in bot only | Live status, end result, container log |
 | `mic.flac`, `system.flac`, `screen.mp4` | local capture | Separate tracks for *Me* / *Others* |
 
 ## Other ways to record

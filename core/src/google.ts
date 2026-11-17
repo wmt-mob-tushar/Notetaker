@@ -7,7 +7,7 @@ import { log } from "./events.ts";
 
 const TOKEN_FILE = path.join(SECRETS, "google.json");
 const SCOPES = ["openid", "email", "profile",
-  "https://www.googleapis.com/auth/calendar.events",   // read events + add the bot account as a guest
+  "https://www.googleapis.com/auth/calendar.events",   // read calendar events
   "https://www.googleapis.com/auth/gmail.send"];
 // On a server, PUBLIC_URL is the address people open the dashboard at (must match the OAuth client's redirect URI).
 const REDIRECT = `${(process.env.PUBLIC_URL || `http://127.0.0.1:${PORT}`).replace(/\/$/, "")}/api/auth/google/callback`;
@@ -122,7 +122,6 @@ export async function syncCalendar() {
   const future = db.query("SELECT id FROM calendar_events WHERE provider='google' AND user_id IS NULL AND start > ?").all(Date.now()) as any[];
   for (const f of future) if (!seen.includes(f.id)) db.query("DELETE FROM calendar_events WHERE id = ? AND meeting_id IS NULL").run(f.id);
   log("calendar synced", seen.length, "events");
-  await inviteBot(j.items || [], tk).catch((e) => log("bot invite failed:", String(e)));
   return seen.length;
 }
 
@@ -146,44 +145,3 @@ export async function gmailSend(to: string[], subject: string, html: string, att
   if (!r.ok) throw new Error(`Gmail send failed: ${(await r.text()).slice(0, 200)}`);
 }
 
-/**
- * Otter/Fireflies/Recall-style: put the bot account's email on the invite of meetings it will join.
- * A signed-in bot that is on the invite skips the waiting room and isn't caught by "knocking disabled",
- * which otherwise auto-denies anonymous bots. Only touches events you organise; sendUpdates=none so
- * attendees get no email. Recurring meetings are patched once on the series.
- */
-let inviteScopeWarned = false;
-async function inviteBot(items: any[], tk: string) {
-  const s = getSettings();
-  const bot = (s.botEmail || "").trim().toLowerCase();
-  if (!s.inviteBot || !bot || s.autoJoin === "off") return;
-  const done = new Set<string>();
-  for (const ev of items) {
-    if (ev.status === "cancelled" || !ev.start?.dateTime || !ev.organizer?.self) continue;
-    if (Date.parse(ev.end?.dateTime || ev.start.dateTime) < Date.now()) continue;
-    if (findMeetingLink(ev)?.platform !== "google_meet") continue;
-    const title = (ev.summary || "").toLowerCase();
-    if ((s.excludeKeywords || []).some((k: string) => k && title.includes(k.toLowerCase()))) continue;
-    if ((ev.attendees || []).some((a: any) => (a.email || "").toLowerCase() === bot)) continue;
-    const target = ev.recurringEventId || ev.id;
-    if (done.has(target)) continue;
-    done.add(target);
-    // Re-read the target (series or single event) so we append to its real attendee list.
-    const base = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(target)}`;
-    const cur: any = await (await fetch(base, { headers: { authorization: `Bearer ${tk}` } })).json();
-    if ((cur.attendees || []).some((a: any) => (a.email || "").toLowerCase() === bot)) continue;
-    const attendees = [...(cur.attendees || [])];
-    if (!attendees.some((a: any) => a.self || a.organizer)) attendees.push({ email: cur.organizer?.email, organizer: true, responseStatus: "accepted" });
-    attendees.push({ email: bot, displayName: s.botName || "WMT Notetaker", responseStatus: "accepted" });
-    const r = await fetch(`${base}?sendUpdates=none`, {
-      method: "PATCH", headers: { authorization: `Bearer ${tk}`, "content-type": "application/json" },
-      body: JSON.stringify({ attendees }),
-    });
-    if (r.status === 403) {
-      if (!inviteScopeWarned) { inviteScopeWarned = true; log("bot invite: Google token lacks calendar.events — reconnect Google in Settings"); }
-      return;
-    }
-    if (!r.ok) { log("bot invite failed for", ev.summary, r.status, (await r.text()).slice(0, 200)); continue; }
-    log("added bot to invite:", ev.summary);
-  }
-}

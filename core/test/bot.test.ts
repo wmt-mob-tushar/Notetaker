@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { db, insertMeeting } from "../src/db.ts";
 import { botDeps, handleGoogleRoute } from "../src/gcal-routes.ts";
-import { failIfOrphaned, failStaleBotMeetings } from "../src/bot.ts";
 import { matchCalendarEvents, runAutoJoin, USER_JOIN_LEAD_SEC } from "../src/scheduler.ts";
 import { FakeGoogle, makeUser, resetDb } from "./helpers.ts";
 
@@ -236,35 +235,5 @@ describe("a pasted Meet link is connected to its calendar event", () => {
     const a = makeUser(), b = makeUser();
     const ea = addEvent(a.user.id, { startIn: -MIN }), eb = addEvent(b.user.id, { startIn: -MIN });
     expect(matchCalendarEvents(link).map(e => e.id).sort()).toEqual([ea, eb].sort());
-  });
-});
-
-describe("stuck 'joining' meetings (bot gone, e.g. after an app restart)", () => {
-  const mk = (id: string, status: string, o: Record<string, unknown> = {}) => insertMeeting({ id, title: id, source: "bot", status, dir: "/tmp/x", ...o });
-  const st = (id: string) => db.query("SELECT status, error, ended_at FROM meetings WHERE id = ?").get(id) as any;
-
-  test("stop on an orphaned joining/scheduled/waiting meeting closes it", () => {
-    for (const s of ["joining", "scheduled", "waiting_room"]) {
-      mk("m-" + s, s);
-      expect(failIfOrphaned("m-" + s, "Stopped before the bot got in.")).toBe(true);
-      expect(st("m-" + s)).toMatchObject({ status: "failed", error: "Stopped before the bot got in." });
-      expect(st("m-" + s).ended_at).toBeGreaterThan(0);
-    }
-  });
-
-  test("never touches recording/finalizing/ready/failed meetings, non-bot meetings, or unknown ids", () => {
-    for (const s of ["recording", "finalizing", "transcribing", "ready", "failed"]) { mk("k-" + s, s); expect(failIfOrphaned("k-" + s, "x")).toBe(false); expect(st("k-" + s).status).toBe(s); }
-    insertMeeting({ id: "local-1", title: "l", source: "local", status: "joining", dir: "/tmp/x" });
-    expect(failIfOrphaned("local-1", "x")).toBe(false);
-    expect(failIfOrphaned("nope", "x")).toBe(false);
-  });
-
-  test("startup recovery fails only the meetings whose container is gone", () => {
-    mk("alive", "joining"); mk("dead", "joining"); mk("dead2", "waiting_room");
-    const n = failStaleBotMeetings(new Set(["alive"]), [{ id: "alive" }, { id: "dead" }, { id: "dead2" }]);
-    expect(n).toBe(2);
-    expect(st("alive").status).toBe("joining");
-    expect(st("dead")).toMatchObject({ status: "failed", error: expect.stringContaining("Retry") });
-    expect(st("dead2").status).toBe("failed");
   });
 });

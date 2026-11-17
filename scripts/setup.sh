@@ -16,7 +16,7 @@ if [ ! -f ~/WMT-Notetaker/.env ]; then
   chmod 600 ~/WMT-Notetaker/.env
   echo "→ add your API keys to ~/WMT-Notetaker/.env"
 fi
-echo "• bot image";      docker build -q -t wmt-notetaker-bot:latest bot
+echo "• bot engine";     bash bot-engine/lab/start.sh   # Attendee in local Docker (first run builds the image)
 echo "• transcriber";    bash transcriber/setup.sh
 echo "• MCP server";     (cd mcp && bun install --silent)
 echo "• dashboard";      (cd dashboard && bun install --silent && bun run build >/dev/null)

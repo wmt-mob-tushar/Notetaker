@@ -33,7 +33,7 @@ type Reminder = { eventId: string; title: string; start: number; meetingUrl: str
 
 export default function App() {
   const hash = useHash();
-  const { data: state } = useData<any>("/api/state", ["meeting", "capture", "botLogin"]);
+  const { data: state } = useData<any>("/api/state", ["meeting", "capture"]);
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem("wmt-theme") || "dark"; } catch { return "dark"; } });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [reminder, setReminder] = useState<Reminder | null>(null);
@@ -131,10 +131,7 @@ export default function App() {
 function StatusPanel({ state }: { state: any }) {
   if (!state) return null;
   const rows = [
-    (state.settings?.botEngine || "attendee") === "attendee"
-      ? { ok: state.attendee?.ok, label: "Bot engine", tip: state.attendee?.reason || "Attendee ready" }
-      : { ok: state.docker?.image, label: "Bot engine", tip: state.docker?.reason || "Docker image ready" },
-    { ok: state.botAccount, label: "Bot account", tip: state.botAccount ? "Signed in" : "Guest mode" , warn: !state.botAccount },
+    { ok: state.attendee?.ok, label: "Bot engine", tip: state.attendee?.reason || "Attendee ready" },
     { ok: state.google?.connected, label: "Google", tip: state.google?.email || "Not connected", warn: !state.google?.connected },
     { ok: state.claude, label: "Claude Code", tip: state.claude ? "Local AI ready" : "claude CLI not found" },
     { ok: state.engines && (state.engines.groq_turbo?.available || state.engines.sarvam?.available || state.engines.parakeet?.available), label: "Transcription", tip: "STT engines" },
