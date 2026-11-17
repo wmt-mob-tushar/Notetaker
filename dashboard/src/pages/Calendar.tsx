@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { RefreshCw, CalendarDays, Video, Users, ExternalLink, Unplug, Radio, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { RefreshCw, CalendarDays, Video, Users, ExternalLink, Unplug, Radio, AlertTriangle, ChevronLeft, ChevronRight, Bot } from "lucide-react";
 import { api, useData, until } from "../api.ts";
-import { Button, Card, Empty, Pill, cx } from "../ui.tsx";
+import { Button, Card, Empty, Pill, StatusChip, cx } from "../ui.tsx";
 import LocalCalendar from "./LocalCalendar.tsx";
 
 type View = "day" | "week" | "upcoming";
@@ -30,9 +30,32 @@ const ago = (ms?: number | null) => {
 };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function EventRow({ e }: { e: any }) {
+type Ctx = { toast: (t: any) => void; reload: () => void };
+
+function EventRow({ e, ctx }: { e: any; ctx: Ctx }) {
+  const [busy, setBusy] = useState<"toggle" | "join" | null>(null);
   const past = e.end < Date.now(), live = !e.all_day && e.start <= Date.now() && e.end > Date.now();
   const join = safeHref(e.meeting_url), link = safeHref(e.html_link);
+  const meet = e.platform === "google_meet" && !!join;                       // the bot only joins Google Meet
+  const botActive = !!e.meeting_id && !!e.bot_status && e.bot_status !== "failed";
+  const path = (what: string) => `/api/calendar/events/${encodeURIComponent(e.id)}/${what}`;
+
+  const toggleBot = async () => {
+    setBusy("toggle");
+    try {
+      await api(path("bot"), { body: { enabled: !e.bot_enabled } });
+      ctx.toast({ kind: "success", text: e.bot_enabled ? "Bot disabled for this meeting" : "Bot enabled: it will join 2 min before the meeting" });
+    } catch (er: any) { ctx.toast({ kind: "error", text: er.message }); }
+    setBusy(null); ctx.reload();
+  };
+  const joinWithBot = async () => {
+    window.open(join, "_blank", "noopener,noreferrer");                      // open the meeting inside the click so popup blockers allow it
+    setBusy("join");
+    try { await api(path("join-with-bot"), { body: {} }); ctx.toast({ kind: "success", text: "You're joining, and the bot is on its way" }); }
+    catch (er: any) { ctx.toast({ kind: "error", text: `Meeting opened, but the bot couldn't start: ${er.message}` }); }
+    setBusy(null); ctx.reload();
+  };
+
   return (
     <div className={cx("flex flex-wrap items-center gap-4 px-5 py-4", past && "opacity-50")}>
       <div className="w-32 shrink-0 font-mono text-[13px]">{timeRange(e)}</div>
@@ -42,19 +65,28 @@ function EventRow({ e }: { e: any }) {
           <Pill><Users className="size-3" />{e.attendees.length} attendee{e.attendees.length === 1 ? "" : "s"}</Pill>
           {e.is_organizer ? <Pill>You host</Pill> : null}
           {e.timezone && e.timezone !== tz && !e.all_day && <Pill>{e.timezone}</Pill>}
+          {botActive && <span className="inline-flex items-center gap-1.5 text-[12px] text-mute"><Bot className="size-3.5" />Bot <StatusChip status={e.bot_status} /></span>}
+          {!botActive && e.bot_enabled && !past && <Pill><Bot className="size-3" />Joins 2 min before</Pill>}
           {!past && !e.all_day && <span className="text-[12px] text-faint">{until(e.start)}</span>}
         </div>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         {e.meeting_id && <a href={`#/meetings/${e.meeting_id}`}><Button size="sm" variant="outline">Open notes</Button></a>}
-        {link && <a href={link} target="_blank" rel="noreferrer noopener" className="text-mute hover:text-ink" title="Open in Google Calendar"><ExternalLink className="size-4" /></a>}
-        {join && !past && <a href={join} target="_blank" rel="noreferrer noopener"><Button size="sm" variant="primary"><Video className="size-4" />Join</Button></a>}
+        {link && <a href={link} target="_blank" rel="noreferrer noopener" className="text-mute hover:text-ink px-1" title="Open in Google Calendar"><ExternalLink className="size-4" /></a>}
+        {!past && meet && !botActive && <>
+          <Button size="sm" variant={e.bot_enabled ? "primary" : "outline"} loading={busy === "toggle"} onClick={toggleBot} aria-pressed={!!e.bot_enabled}
+            title={e.bot_enabled ? "Click to disable. The bot joins automatically 2 minutes before the meeting." : "The bot will join automatically 2 minutes before the meeting"}>
+            <Bot className="size-4" />{e.bot_enabled ? "Bot enabled" : "Enable bot"}
+          </Button>
+          <Button size="sm" variant="primary" loading={busy === "join"} onClick={joinWithBot} title="Opens the meeting and sends the bot in"><Video className="size-4" />Join with bot</Button>
+        </>}
+        {!past && join && (!meet || botActive) && <a href={join} target="_blank" rel="noreferrer noopener"><Button size="sm" variant={botActive ? "outline" : "primary"}><Video className="size-4" />Join</Button></a>}
       </div>
     </div>
   );
 }
 
-function DayGroup({ day, events }: { day: string; events: any[] }) {
+function DayGroup({ day, events, ctx }: { day: string; events: any[]; ctx: Ctx }) {
   const d = parseYmd(day);
   const isToday = day === ymd(new Date());
   return (
@@ -63,7 +95,7 @@ function DayGroup({ day, events }: { day: string; events: any[] }) {
         <div className={cx("text-[13px] font-semibold", isToday ? "text-brand-2" : "text-mute")}>{isToday ? "Today" : d.toLocaleDateString([], { weekday: "long" })}</div>
         <div className="text-2xl font-extrabold">{d.getDate()} <span className="text-base font-semibold text-mute">{d.toLocaleDateString([], { month: "short" })}</span></div>
       </div>
-      <Card className="divide-y divide-line">{events.map(e => <EventRow key={e.id} e={e} />)}</Card>
+      <Card className="divide-y divide-line">{events.map(e => <EventRow key={e.id} e={e} ctx={ctx} />)}</Card>
     </section>
   );
 }
@@ -176,6 +208,7 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
     : view === "week" ? `${startOfWeek(sel).toLocaleDateString([], { day: "numeric", month: "short" })} – ${addDays(startOfWeek(sel), 6).toLocaleDateString([], { day: "numeric", month: "short" })}`
     : "Upcoming meetings · next 60 days";
   const total = shown.reduce((n, [, v]) => n + v.length, 0);
+  const ctx: Ctx = { toast, reload: () => { reload(); } };
 
   return (
     <div className="fade-in space-y-6">
@@ -197,6 +230,9 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
         )}
       </div>
 
+      {state && state.botAccount === false && <Card className="p-4 flex items-start gap-3 border-amber-500/40"><Bot className="size-5 text-amber-400 shrink-0 mt-0.5" />
+        <div className="text-sm"><b>The bot isn't signed in to a Google account.</b>
+          <div className="text-mute mt-0.5">It would join as an anonymous guest, and Google Workspace meetings (like your company's) usually refuse guests (error 403). <a href="#/settings" className="underline text-ink/80">Sign in the bot account in Settings</a> so it can join.</div></div></Card>}
       {needs && <Card className="p-4 flex items-start gap-3 border-amber-500/40"><AlertTriangle className="size-5 text-amber-400 shrink-0 mt-0.5" />
         <div className="text-sm"><b>Google access needs to be renewed.</b><div className="text-mute mt-0.5">{conn.error || "Your authorisation expired or was revoked."} Click Reconnect to resume syncing.</div></div></Card>}
       {!needs && conn?.error && <Card className="p-4 text-sm text-mute">Last sync problem: {conn.error}</Card>}
@@ -231,8 +267,8 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
           ? <Card><Empty icon={<CalendarDays className="size-5" />} title={view === "day" ? "No meetings this day" : view === "week" ? "No meetings this week" : "No upcoming meetings"}
               text={conn.lastSyncedAt ? "Only events with a meeting link are shown." : "Syncing your calendar for the first time…"} /></Card>
           : shown.map(([day, evs]) => view === "day"
-            ? <Card key={day} className="divide-y divide-line">{evs.map(e => <EventRow key={e.id} e={e} />)}</Card>
-            : <DayGroup key={day} day={day} events={evs} />)}
+            ? <Card key={day} className="divide-y divide-line">{evs.map(e => <EventRow key={e.id} e={e} ctx={ctx} />)}</Card>
+            : <DayGroup key={day} day={day} events={evs} ctx={ctx} />)}
       </>}
     </div>
   );

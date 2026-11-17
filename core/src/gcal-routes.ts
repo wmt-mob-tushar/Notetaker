@@ -9,6 +9,12 @@ import { CAL_SCOPE, consentUrl, exchangeCode, googleEnv, idTokenClaims, oauthCon
 import { connectionForUser, disconnectUser, queueSync, saveConnection, syncConnection, getConnection } from "./gcal-sync.ts";
 import { rateLimit } from "./ratelimit.ts";
 
+/** Seam for tests: the real implementation (scheduler.sendBot) is loaded lazily so this module stays light. */
+export const botDeps = {
+  send: async (o: { title: string; url: string; eventId?: string; start?: number; end?: number; attendees?: any[] }): Promise<string> =>
+    (await import("./scheduler.ts")).sendBot(o),
+};
+
 const STATE_COOKIE = "wmt_oauth_state";
 const json = (d: unknown, status = 200, headers: Record<string, string | string[]> = {}) => {
   const h = new Headers({ "cache-control": "no-store" });
@@ -59,10 +65,12 @@ function listEventsFor(user: User, url: URL) {
   if (hi - lo > 400 * 86400e3) return err("Date range too large (max 400 days)");
   const onlyMeetings = url.searchParams.get("meetings") === "1";   // only events that carry a meeting link
   const rows = db.query(`SELECT id, google_event_id, calendar_id, title, description, start, end, all_day, timezone, status, meeting_url, platform,
-      organizer, is_organizer, attendees, html_link, updated_at_google, meeting_id, declined
+      organizer, is_organizer, attendees, html_link, updated_at_google, meeting_id, declined, auto_join,
+      (SELECT status FROM meetings WHERE meetings.id = calendar_events.meeting_id) AS bot_status
     FROM calendar_events WHERE user_id = ? AND end > ? AND start < ? ${onlyMeetings ? "AND meeting_url IS NOT NULL" : ""} ORDER BY start, id LIMIT 1000`).all(user.id, lo, hi) as any[];
-  return json(rows.map(({ organizer, attendees, is_organizer, all_day, declined, ...r }) => ({
+  return json(rows.map(({ organizer, attendees, is_organizer, all_day, declined, auto_join, ...r }) => ({
     ...r, organizer_email: organizer, is_organizer: !!is_organizer, all_day: !!all_day, declined: !!declined, attendees: JSON.parse(attendees || "[]"),
+    bot_enabled: auto_join === 1,
   })));
 }
 
@@ -143,7 +151,36 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
 
   if (p === "/api/calendar/events" && method === "GET") return user ? listEventsFor(user, url) : err("Sign in to view your calendar", 401);
 
-  if (p.startsWith("/api/google/") && method === "POST" && !sameOrigin(req, url)) return err("Cross-origin request blocked", 403);
+  if (method === "POST" && !sameOrigin(req, url)) return err("Cross-origin request blocked", 403);
+
+  let bm: RegExpExecArray | null;
+  if ((bm = /^\/api\/calendar\/events\/([^/]+)\/(bot|join-with-bot)$/.exec(p)) && method === "POST") {
+    if (!user) return err("Sign in first", 401);
+    if (!rateLimit(`bot:${user.id}`, 20, 60_000)) return err("Too many requests, wait a moment", 429);
+    let id: string; try { id = decodeURIComponent(bm[1]); } catch { return err("bad event id"); }
+    const ev = db.query("SELECT * FROM calendar_events WHERE id = ? AND user_id = ?").get(id, user.id) as any;
+    if (!ev) return err("Event not found", 404);
+    if (!ev.meeting_url || ev.platform !== "google_meet") return err("The bot can only join Google Meet meetings", 400);
+    if (ev.end <= Date.now()) return err("This meeting has already ended", 400);
+
+    if (bm[2] === "bot") {   // enable / disable: the scheduler joins the bot 2 minutes before the meeting starts
+      const body: any = await req.json().catch(() => null);
+      if (typeof body?.enabled !== "boolean") return err("`enabled` (true/false) is required");
+      db.query("UPDATE calendar_events SET auto_join = ? WHERE id = ? AND user_id = ?").run(body.enabled ? 1 : 0, id, user.id);
+      return json({ ok: true, bot_enabled: body.enabled });
+    }
+
+    // join-with-bot: send the bot now (the browser opens the meeting itself). Idempotent unless the last attempt failed.
+    const linked = ev.meeting_id ? (db.query("SELECT status FROM meetings WHERE id = ?").get(ev.meeting_id) as { status: string } | null) : null;
+    if (linked && linked.status !== "failed") return json({ ok: true, meetingId: ev.meeting_id, alreadyJoined: true, meeting_url: ev.meeting_url });
+    try {
+      const meetingId = await botDeps.send({ title: ev.title, url: ev.meeting_url, eventId: ev.id, start: ev.start, end: ev.end, attendees: JSON.parse(ev.attendees || "[]") });
+      return json({ ok: true, meetingId, alreadyJoined: false, meeting_url: ev.meeting_url });
+    } catch (e) {
+      log("join-with-bot failed:", String((e as Error).message || e).slice(0, 200));
+      return err("Couldn't start the bot. Check that Docker and the bot image are available.", 502);
+    }
+  }
 
   if (p === "/api/google/sync" && method === "POST") {
     if (!user) return err("Sign in first", 401);

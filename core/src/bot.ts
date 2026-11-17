@@ -182,7 +182,28 @@ export async function stopBot(meetingId: string) {
   if (isAttendeeMeeting(getMeeting(meetingId)) && await stopAttendeeBot(meetingId)) return;
   // SIGTERM → bot leaves the call, finalizes the recording, exits.
   log("stop requested", meetingId, new Error().stack?.split("\n").slice(2, 4).map(l => l.trim()).join(" < "));
-  await sh(["docker", "kill", "--signal", "SIGTERM", `wmtbot-${meetingId}`]);
+  const k = await sh(["docker", "kill", "--signal", "SIGTERM", `wmtbot-${meetingId}`]);
+  // No container to signal (e.g. the app restarted and lost its retry timer): nobody will ever update this meeting, so close it here.
+  if (k.code !== 0 && /no such container/i.test(k.err)) failIfOrphaned(meetingId, "Stopped before the bot got in.");
+}
+
+const PRE_RECORDING = ["scheduled", "joining", "waiting_room"];
+
+/** A bot meeting that hasn't started recording but has no running bot or pending retry can never finish by itself: mark it failed. */
+export function failIfOrphaned(meetingId: string, reason: string): boolean {
+  const m = getMeeting(meetingId);
+  if (!m || m.source !== "bot" || !PRE_RECORDING.includes(m.status) || running.has(meetingId) || respawn.get(meetingId)?.timer) return false;
+  respawn.delete(meetingId);
+  updateMeeting(meetingId, { status: "failed", error: reason, ended_at: Date.now() });
+  emit("meeting", { id: meetingId });
+  return true;
+}
+
+/** After a restart: bot meetings stuck before recording whose container is gone (not in `aliveIds`) are failed, so they show Retry instead of a spinner. */
+export function failStaleBotMeetings(aliveIds: Set<string>, rows: { id: string }[]): number {
+  let n = 0;
+  for (const { id } of rows) if (!aliveIds.has(id) && failIfOrphaned(id, "Interrupted: the app restarted before the bot got in. Press Retry.")) n++;
+  return n;
 }
 
 export async function recoverBots() {
@@ -193,6 +214,11 @@ export async function recoverBots() {
   for (const name of r.out.split("\n").filter(Boolean)) {
     const id = name.replace("wmtbot-", "");
     if (getMeeting(id) && !running.has(id)) running.set(id, { lastStatus: "", timer: setInterval(() => poll(id, name), 2000) });
+  }
+  if (r.code === 0) {   // only when docker answered: otherwise we can't tell a dead bot from an unreachable daemon
+    const stale = db.query(`SELECT id FROM meetings WHERE source = 'bot' AND status IN ('scheduled','joining','waiting_room') AND (container IS NULL OR container NOT LIKE 'attendee:%')`).all() as { id: string }[];
+    const n = failStaleBotMeetings(new Set(r.out.split("\n").filter(Boolean).map(x => x.replace("wmtbot-", ""))), stale);
+    if (n) log("closed", n, "bot meeting(s) left over from a restart");
   }
 }
 

@@ -184,12 +184,12 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
 
   // ---- calendar
   if (p === "/api/calendar/local-events") {   // legacy single-user calendar (desktop app); per-user events: /api/calendar/events
-    const rows = db.query("SELECT * FROM calendar_events WHERE end > ? ORDER BY start LIMIT 300").all(Date.now() - 12 * 3600e3) as any[];
+    const rows = db.query("SELECT * FROM calendar_events WHERE user_id IS NULL AND end > ? ORDER BY start LIMIT 300").all(Date.now() - 12 * 3600e3) as any[];
     return json(rows.map(r => ({ ...r, attendees: JSON.parse(r.attendees || "[]"), willJoin: shouldAutoJoin(r) })));
   }
   if (p === "/api/calendar/sync" && method === "POST") { await forceSync(); return json({ ok: true }); }
   if ((m = /^\/api\/calendar\/events\/(.+)\/(auto-join|join-now)$/.exec(p)) && method === "POST") {
-    const ev = db.query("SELECT * FROM calendar_events WHERE id = ?").get(decodeURIComponent(m[1])) as any;
+    const ev = db.query("SELECT * FROM calendar_events WHERE id = ? AND user_id IS NULL").get(decodeURIComponent(m[1])) as any;
     if (!ev) return bad("not found", 404);
     if (m[2] === "auto-join") {
       const b: any = await req.json();
