@@ -8,6 +8,7 @@ import {
 import { CAL_SCOPE, consentUrl, exchangeCode, googleEnv, idTokenClaims, oauthConfigured } from "./gcal-api.ts";
 import { connectionForUser, disconnectUser, queueSync, saveConnection, syncConnection, getConnection } from "./gcal-sync.ts";
 import { rateLimit } from "./ratelimit.ts";
+import { findActiveBotMeeting, shouldAutoJoin } from "./autojoin.ts";
 
 /** Seam for tests: the real implementation (scheduler.sendBot) is loaded lazily so this module stays light. */
 export const botDeps = {
@@ -68,10 +69,13 @@ function listEventsFor(user: User, url: URL) {
       organizer, is_organizer, attendees, html_link, updated_at_google, meeting_id, declined, auto_join,
       (SELECT status FROM meetings WHERE meetings.id = calendar_events.meeting_id) AS bot_status
     FROM calendar_events WHERE user_id = ? AND end > ? AND start < ? ${onlyMeetings ? "AND meeting_url IS NOT NULL" : ""} ORDER BY start, id LIMIT 1000`).all(user.id, lo, hi) as any[];
-  return json(rows.map(({ organizer, attendees, is_organizer, all_day, declined, auto_join, ...r }) => ({
-    ...r, organizer_email: organizer, is_organizer: !!is_organizer, all_day: !!all_day, declined: !!declined, attendees: JSON.parse(attendees || "[]"),
-    bot_enabled: auto_join === 1,
-  })));
+  return json(rows.map(raw => {
+    const { organizer, attendees, is_organizer, all_day, declined, auto_join, ...r } = raw;
+    return {
+      ...r, organizer_email: organizer, is_organizer: !!is_organizer, all_day: !!all_day, declined: !!declined, attendees: JSON.parse(attendees || "[]"),
+      bot_enabled: !!raw.meeting_url && raw.platform === "google_meet" && shouldAutoJoin(raw, user.email),   // on by default; auto_join = 0 means the user switched it off
+    };
+  }));
 }
 
 // ---- webhook ----------------------------------------------------------------------------------
@@ -163,7 +167,7 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
     if (!ev.meeting_url || ev.platform !== "google_meet") return err("The bot can only join Google Meet meetings", 400);
     if (ev.end <= Date.now()) return err("This meeting has already ended", 400);
 
-    if (bm[2] === "bot") {   // enable / disable: the scheduler joins the bot 2 minutes before the meeting starts
+    if (bm[2] === "bot") {   // switch on/off: the bot is on by default and the scheduler joins it 4 minutes before the meeting starts
       const body: any = await req.json().catch(() => null);
       if (typeof body?.enabled !== "boolean") return err("`enabled` (true/false) is required");
       db.query("UPDATE calendar_events SET auto_join = ? WHERE id = ? AND user_id = ?").run(body.enabled ? 1 : 0, id, user.id);
@@ -173,6 +177,8 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
     // join-with-bot: send the bot now (the browser opens the meeting itself). Idempotent unless the last attempt failed.
     const linked = ev.meeting_id ? (db.query("SELECT status FROM meetings WHERE id = ?").get(ev.meeting_id) as { status: string } | null) : null;
     if (linked && linked.status !== "failed") return json({ ok: true, meetingId: ev.meeting_id, alreadyJoined: true, meeting_url: ev.meeting_url });
+    const other = findActiveBotMeeting(ev.meeting_url);   // another attendee's calendar already got a bot into this meeting
+    if (other) { db.query("UPDATE calendar_events SET meeting_id = ? WHERE id = ?").run(other, ev.id); return json({ ok: true, meetingId: other, alreadyJoined: true, meeting_url: ev.meeting_url }); }
     try {
       const meetingId = await botDeps.send({ title: ev.title, url: ev.meeting_url, eventId: ev.id, start: ev.start, end: ev.end, attendees: JSON.parse(ev.attendees || "[]") });
       return json({ ok: true, meetingId, alreadyJoined: false, meeting_url: ev.meeting_url });

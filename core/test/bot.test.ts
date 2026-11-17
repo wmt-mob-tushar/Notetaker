@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { db, insertMeeting } from "../src/db.ts";
+import { db, getSettings, insertMeeting, putSettings } from "../src/db.ts";
 import { botDeps, handleGoogleRoute } from "../src/gcal-routes.ts";
 import { matchCalendarEvents, runAutoJoin, USER_JOIN_LEAD_SEC } from "../src/scheduler.ts";
 import { FakeGoogle, makeUser, resetDb } from "./helpers.ts";
@@ -38,14 +38,14 @@ function fakeSend() {
 
 beforeEach(() => { resetDb(); db.exec("DELETE FROM meetings"); g.reset(); });
 
-describe("scheduler: bot joins 2 minutes before an enabled meeting", () => {
-  test("lead time is 2 minutes", () => expect(USER_JOIN_LEAD_SEC).toBe(120));
+describe("scheduler: the bot is ON by default and joins 4 minutes before a meeting", () => {
+  test("lead time is 4 minutes", () => expect(USER_JOIN_LEAD_SEC).toBe(240));
 
-  test("joins once inside the 2-minute window, not before", async () => {
+  test("joins every Meet meeting by default (nothing to switch on), once, inside the 4-minute window", async () => {
     const { user } = makeUser();
-    const soon = addEvent(user.id, { startIn: 100_000, autoJoin: 1 });          // 1m40s away -> due
-    const later = addEvent(user.id, { startIn: 5 * MIN, autoJoin: 1 });         // 5 min away -> not yet
-    const edge = addEvent(user.id, { startIn: 125_000, autoJoin: 1 });          // 2m05s away -> not yet
+    const soon = addEvent(user.id, { startIn: 200_000 });                       // 3m20s away -> due (never touched: default on)
+    const later = addEvent(user.id, { startIn: 6 * MIN, url: "https://meet.google.com/lat-erlt-erx" });   // 6 min away -> not yet
+    const edge = addEvent(user.id, { startIn: 245_000, url: "https://meet.google.com/edg-eedg-eee" });    // 4m05s away -> not yet
     const f = fakeSend();
     await runAutoJoin(f.send);
     expect(f.sent.map(s => s.eventId)).toEqual([soon]);
@@ -62,51 +62,107 @@ describe("scheduler: bot joins 2 minutes before an enabled meeting", () => {
 
   test("a meeting that already started (but hasn't ended) is joined late; an ended one is not", async () => {
     const { user } = makeUser();
-    const running = addEvent(user.id, { startIn: -10 * MIN, lenMin: 60, autoJoin: 1 });
-    addEvent(user.id, { startIn: -90 * MIN, lenMin: 30, autoJoin: 1 });
+    const running = addEvent(user.id, { startIn: -10 * MIN, lenMin: 60 });
+    addEvent(user.id, { startIn: -90 * MIN, lenMin: 30 });
     const f = fakeSend(); await runAutoJoin(f.send);
     expect(f.sent.map(s => s.eventId)).toEqual([running]);
   });
 
-  test("never joins events the user did not enable, disabled ones, non-Meet links or declined events", async () => {
+  test("never joins a meeting the user switched off, non-Meet links, declined events, or ones that already have a bot", async () => {
     const { user } = makeUser();
-    addEvent(user.id, { startIn: MIN });                                        // never enabled
-    addEvent(user.id, { startIn: MIN, autoJoin: 0 });                           // disabled
-    addEvent(user.id, { startIn: MIN, autoJoin: 1, url: "https://acme.zoom.us/j/1", platform: "zoom" });
-    const declined = addEvent(user.id, { startIn: MIN, autoJoin: 1 }); db.query("UPDATE calendar_events SET declined = 1 WHERE id = ?").run(declined);
-    addEvent(user.id, { startIn: MIN, autoJoin: 1, meetingId: "already" });     // bot already sent
+    addEvent(user.id, { startIn: MIN, autoJoin: 0 });                           // user turned the bot off
+    addEvent(user.id, { startIn: MIN, url: "https://acme.zoom.us/j/1", platform: "zoom" });
+    addEvent(user.id, { startIn: MIN, autoJoin: 1, url: "https://acme.zoom.us/j/2", platform: "zoom" });   // even when forced on
+    const declined = addEvent(user.id, { startIn: MIN }); db.query("UPDATE calendar_events SET declined = 1 WHERE id = ?").run(declined);
+    addEvent(user.id, { startIn: MIN, meetingId: "already" });                  // bot already sent
     const f = fakeSend(); await runAutoJoin(f.send);
     expect(f.sent).toHaveLength(0);
   });
 
+  test("skips events matching the excluded keywords (lunch, personal, focus time) unless the user forced the bot on", async () => {
+    const { user } = makeUser();
+    addEvent(user.id, { startIn: MIN, title: "Team Lunch", url: "https://meet.google.com/lun-chlu-nch" });
+    const forced = addEvent(user.id, { startIn: MIN, title: "Personal chat", autoJoin: 1, url: "https://meet.google.com/per-sonal-chh" });
+    const f = fakeSend(); await runAutoJoin(f.send);
+    expect(f.sent.map(s => s.eventId)).toEqual([forced]);
+  });
+
+  test("Settings rules still apply by default: 'off' stops everything, 'hosted' only the user's own meetings; a forced-on meeting always joins", async () => {
+    const { user } = makeUser();
+    const orig = getSettings().autoJoin;
+    try {
+      const mine = addEvent(user.id, { startIn: MIN, url: "https://meet.google.com/aaa-bbbb-ccc" }); db.query("UPDATE calendar_events SET is_organizer = 1 WHERE id = ?").run(mine);
+      const theirs = addEvent(user.id, { startIn: MIN, url: "https://meet.google.com/ddd-eeee-fff" });
+      const forced = addEvent(user.id, { startIn: MIN, autoJoin: 1, url: "https://meet.google.com/ggg-hhhh-iii" });
+      putSettings({ autoJoin: "off" });
+      let f = fakeSend(); await runAutoJoin(f.send);
+      expect(f.sent.map(s => s.eventId)).toEqual([forced]);
+      db.query("UPDATE calendar_events SET meeting_id = NULL").run(); db.exec("DELETE FROM meetings");
+      putSettings({ autoJoin: "hosted" });
+      f = fakeSend(); await runAutoJoin(f.send);
+      expect(f.sent.map(s => s.eventId).sort()).toEqual([mine, forced].sort());
+      expect(f.sent.map(s => s.eventId)).not.toContain(theirs);
+    } finally { putSettings({ autoJoin: orig }); }
+  });
+
+  test("when several attendees' calendars share one meeting, only one bot joins and the others are linked to it", async () => {
+    const a = makeUser(), b = makeUser();
+    const ea = addEvent(a.user.id, { startIn: MIN }), eb = addEvent(b.user.id, { startIn: MIN });   // same default Meet link
+    const f = fakeSend(); await runAutoJoin(f.send);
+    expect(f.sent).toHaveLength(1);
+    expect(getEv(ea).meeting_id).toBe("m-1"); expect(getEv(eb).meeting_id).toBe("m-1");
+  });
+
+  test("the same Meet link next week (an old bot meeting) gets a fresh bot", async () => {
+    const { user } = makeUser();
+    insertMeeting({ id: "last-week", title: "x", source: "bot", status: "ready", meeting_url: "https://meet.google.com/abc-defg-hij", dir: "/tmp/x", created_at: Date.now() - 7 * 86400e3 });
+    const id = addEvent(user.id, { startIn: MIN });
+    const f = fakeSend(); await runAutoJoin(f.send);
+    expect(f.sent.map(s => s.eventId)).toEqual([id]);
+  });
+
   test("a failing send does not stop other meetings", async () => {
     const { user } = makeUser();
-    const a = addEvent(user.id, { startIn: MIN, autoJoin: 1 }), b = addEvent(user.id, { startIn: MIN, autoJoin: 1 });
+    const a = addEvent(user.id, { startIn: MIN, url: "https://meet.google.com/aaa-aaaa-aaa" }), b = addEvent(user.id, { startIn: MIN, url: "https://meet.google.com/bbb-bbbb-bbb" });
     const sent: string[] = [];
-    await runAutoJoin(async (o: any) => { sent.push(o.eventId); if (o.eventId === a) throw new Error("docker down"); return "m"; });
+    await runAutoJoin(async (o: any) => { sent.push(o.eventId); if (o.eventId === a) throw new Error("engine down"); return "m"; });
     expect(sent.sort()).toEqual([a, b].sort());
   });
 
   test("no reminder is broadcast for signed-in users' events", async () => {
     const { user } = makeUser();
-    const id = addEvent(user.id, { startIn: MIN, autoJoin: 1 });
+    const id = addEvent(user.id, { startIn: MIN });
     await runAutoJoin(fakeSend().send);
     expect(getEv(id).reminded).toBe(0);
   });
 });
 
 describe("POST /api/calendar/events/:id/bot (enable / disable)", () => {
-  test("toggles the bot for the owner and shows up in the events list", async () => {
+  test("the bot shows as ON by default; the owner can switch it off and on again", async () => {
     const { cookie, user } = makeUser();
     const id = addEvent(user.id);
-    let r = await post(evPath(id, "bot"), cookie, { enabled: true });
+    const list = async () => ((await (await call("/api/calendar/events?meetings=1&to=" + encodeURIComponent(new Date(Date.now() + 3 * 3600e3).toISOString()), { headers: { cookie } }))!.json()) as any[]).find(e => e.id === id);
+    expect(getEv(id).auto_join).toBeNull();
+    expect(await list()).toMatchObject({ bot_enabled: true, bot_status: null });         // untouched = on
+
+    let r = await post(evPath(id, "bot"), cookie, { enabled: false });
     expect(r!.status).toBe(200);
+    expect(await r!.json()).toEqual({ ok: true, bot_enabled: false });
+    expect(getEv(id).auto_join).toBe(0);
+    expect(await list()).toMatchObject({ bot_enabled: false });
+
+    r = await post(evPath(id, "bot"), cookie, { enabled: true });
     expect(await r!.json()).toEqual({ ok: true, bot_enabled: true });
     expect(getEv(id).auto_join).toBe(1);
-    const list = await (await call("/api/calendar/events?meetings=1&to=" + encodeURIComponent(new Date(Date.now() + 3 * 3600e3).toISOString()), { headers: { cookie } }))!.json() as any[];
-    expect(list.find(e => e.id === id)).toMatchObject({ bot_enabled: true, bot_status: null });
-    r = await post(evPath(id, "bot"), cookie, { enabled: false });
-    expect(getEv(id).auto_join).toBe(0);
+    expect(await list()).toMatchObject({ bot_enabled: true });
+  });
+
+  test("switching a meeting off keeps the scheduler away from it", async () => {
+    const { cookie, user } = makeUser();
+    const id = addEvent(user.id, { startIn: MIN });
+    await post(evPath(id, "bot"), cookie, { enabled: false });
+    const f = fakeSend(); await runAutoJoin(f.send);
+    expect(f.sent).toHaveLength(0);
   });
 
   test("needs sign-in, ownership, a Google Meet link, a future meeting and a boolean", async () => {

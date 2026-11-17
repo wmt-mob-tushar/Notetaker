@@ -4,7 +4,9 @@ import fs from "node:fs";
 import { MEETINGS } from "./config.ts";
 import { db, getSettings, insertMeeting } from "./db.ts";
 import { emit, log } from "./events.ts";
-import { syncCalendar, googleAccount } from "./google.ts";
+import { syncCalendar } from "./google.ts";
+import { findActiveBotMeeting, shouldAutoJoin } from "./autojoin.ts";
+export { shouldAutoJoin };
 import { startBot } from "./bot.ts";
 
 export function newMeetingId(title: string) {
@@ -18,23 +20,6 @@ export function meetingDir(id: string) {
   const dir = path.join(MEETINGS, id);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
-}
-
-export function shouldAutoJoin(ev: any): boolean {
-  if (ev.auto_join === 1) return true;
-  if (ev.auto_join === 0) return false;
-  const s = getSettings();
-  if (!ev.meeting_url || ev.platform !== "google_meet" || ev.declined) return false;
-  const title = String(ev.title || "").toLowerCase();
-  if (s.excludeKeywords.some(k => k && title.includes(k.toLowerCase()))) return false;
-  if (s.autoJoin === "off") return false;
-  if (s.autoJoin === "hosted") return !!ev.is_organizer;
-  if (s.autoJoin === "external") {
-    const mine = (googleAccount().email || "").split("@")[1];
-    const att = JSON.parse(ev.attendees || "[]") as any[];
-    return att.some(a => a.email && mine && !a.email.endsWith("@" + mine));
-  }
-  return true;
 }
 
 /**
@@ -72,25 +57,26 @@ export async function sendBot(opts: { title: string; url: string; eventId?: stri
   return id;
 }
 
-/** Events a signed-in user switched the bot on for join this many seconds before they start. */
-export const USER_JOIN_LEAD_SEC = 120;
+/** Signed-in users' Meet meetings get the bot this many seconds before they start (on by default; the user can switch a meeting off). */
+export const USER_JOIN_LEAD_SEC = 240;
 
 /**
  * Reminders + auto-join for upcoming events.
- *  - legacy local account (user_id NULL): driven by the global auto-join settings, with reminders.
- *  - signed-in users' events: only when that user enabled the bot on the event (auto_join = 1), 2 min before start.
- *    No reminders are broadcast for these (the SSE stream is shared by every client).
+ *  - legacy local account (user_id NULL): global auto-join settings, with reminders, joins `joinBeforeSec` before.
+ *  - signed-in users' events: ON by default (see autojoin.ts), 4 min before start. No reminders are broadcast for these
+ *    (the SSE stream is shared by every client). If another attendee's calendar already got a bot into the same meeting, this
+ *    event is just linked to it instead of sending a second bot.
  */
 export async function runAutoJoin(send: typeof sendBot = sendBot, at = Date.now()) {
   const s = getSettings();
   const legacyHorizon = Math.max(s.reminderMinutes, 1) * 60_000 + 30_000;
   const horizon = Math.max(legacyHorizon, USER_JOIN_LEAD_SEC * 1000 + 30_000);
-  const upcoming = db.query("SELECT * FROM calendar_events WHERE (user_id IS NULL OR auto_join = 1) AND start BETWEEN ? AND ? AND declined = 0 ORDER BY start")
-    .all(at - 10 * 60_000, at + horizon) as any[];
+  const upcoming = db.query(`SELECT e.*, u.email AS owner_email FROM calendar_events e LEFT JOIN users u ON u.id = e.user_id
+      WHERE e.start BETWEEN ? AND ? AND e.declined = 0 ORDER BY e.start`).all(at - 10 * 60_000, at + horizon) as any[];
   for (const ev of upcoming) {
     const mine = ev.user_id != null;
     if (!mine && ev.start > at + legacyHorizon) continue;
-    const auto = mine ? ev.auto_join === 1 && ev.platform === "google_meet" && !!ev.meeting_url : shouldAutoJoin(ev);
+    const auto = mine ? !!ev.meeting_url && ev.platform === "google_meet" && shouldAutoJoin(ev, ev.owner_email) : shouldAutoJoin(ev);
     if (!mine && !ev.reminded && ev.start > at) {
       db.query("UPDATE calendar_events SET reminded = 1 WHERE id = ?").run(ev.id);
       emit("reminder", {
@@ -100,6 +86,8 @@ export async function runAutoJoin(send: typeof sendBot = sendBot, at = Date.now(
     }
     const leadMs = (mine ? USER_JOIN_LEAD_SEC : s.joinBeforeSec) * 1000;
     if (auto && !ev.meeting_id && at >= ev.start - leadMs && at < (ev.end || ev.start + 3600e3)) {
+      const existing = mine ? findActiveBotMeeting(ev.meeting_url, at) : null;
+      if (existing) { db.query("UPDATE calendar_events SET meeting_id = ? WHERE id = ?").run(existing, ev.id); continue; }
       log("auto-joining", ev.title);
       try {
         await send({ title: ev.title, url: ev.meeting_url, eventId: ev.id, start: ev.start, end: ev.end, attendees: JSON.parse(ev.attendees || "[]") });

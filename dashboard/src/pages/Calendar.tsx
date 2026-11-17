@@ -44,7 +44,7 @@ function EventRow({ e, ctx }: { e: any; ctx: Ctx }) {
     setBusy("toggle");
     try {
       await api(path("bot"), { body: { enabled: !e.bot_enabled } });
-      ctx.toast({ kind: "success", text: e.bot_enabled ? "Bot disabled for this meeting" : "Bot enabled: it will join 2 min before the meeting" });
+      ctx.toast({ kind: "success", text: e.bot_enabled ? "Bot turned off for this meeting" : "Bot turned on: it will join 4 min before the meeting" });
     } catch (er: any) { ctx.toast({ kind: "error", text: er.message }); }
     setBusy(null); ctx.reload();
   };
@@ -66,7 +66,7 @@ function EventRow({ e, ctx }: { e: any; ctx: Ctx }) {
           {e.is_organizer ? <Pill>You host</Pill> : null}
           {e.timezone && e.timezone !== tz && !e.all_day && <Pill>{e.timezone}</Pill>}
           {botActive && <span className="inline-flex items-center gap-1.5 text-[12px] text-mute"><Bot className="size-3.5" />Bot <StatusChip status={e.bot_status} /></span>}
-          {!botActive && e.bot_enabled && !past && <Pill><Bot className="size-3" />Joins 2 min before</Pill>}
+          {!botActive && e.bot_enabled && !past && <Pill><Bot className="size-3" />Bot joins 4 min before</Pill>}
           {!past && !e.all_day && <span className="text-[12px] text-faint">{until(e.start)}</span>}
         </div>
       </div>
@@ -75,8 +75,8 @@ function EventRow({ e, ctx }: { e: any; ctx: Ctx }) {
         {link && <a href={link} target="_blank" rel="noreferrer noopener" className="text-mute hover:text-ink px-1" title="Open in Google Calendar"><ExternalLink className="size-4" /></a>}
         {!past && meet && !botActive && <>
           <Button size="sm" variant={e.bot_enabled ? "primary" : "outline"} loading={busy === "toggle"} onClick={toggleBot} aria-pressed={!!e.bot_enabled}
-            title={e.bot_enabled ? "Click to disable. The bot joins automatically 2 minutes before the meeting." : "The bot will join automatically 2 minutes before the meeting"}>
-            <Bot className="size-4" />{e.bot_enabled ? "Bot enabled" : "Enable bot"}
+            title={e.bot_enabled ? "The bot joins automatically 4 minutes before the meeting. Click to turn it off." : "The bot will not join this meeting. Click to turn it on."}>
+            <Bot className="size-4" />{e.bot_enabled ? "Bot on" : "Bot off"}
           </Button>
           <Button size="sm" variant="primary" loading={busy === "join"} onClick={joinWithBot} title="Opens the meeting and sends the bot in"><Video className="size-4" />Join with bot</Button>
         </>}
