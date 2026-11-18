@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Video, CalendarDays, ListChecks, Mic, Settings as SettingsIcon, Sun, Moon, Bell, X, CheckCircle2, AlertTriangle, Info, Bot, BookOpen, Search } from "lucide-react";
+import { LayoutDashboard, Video, CalendarDays, CalendarClock, ListChecks, Mic, Settings as SettingsIcon, Sun, Moon, Bell, X, CheckCircle2, AlertTriangle, Info, Bot, BookOpen, Search } from "lucide-react";
 import { useData, useEvents, api, until, isDesktop } from "./api.ts";
 import { cx, Button, Kbd } from "./ui.tsx";
 import Home from "./pages/Home.tsx";
 import Meetings from "./pages/Meetings.tsx";
 import MeetingDetail from "./pages/MeetingDetail.tsx";
 import Calendar from "./pages/Calendar.tsx";
+import Upcoming from "./pages/Upcoming.tsx";
 import Actions from "./pages/Actions.tsx";
 import Record from "./pages/Record.tsx";
 import Settings from "./pages/Settings.tsx";
@@ -25,6 +26,7 @@ const SECTIONS = [
   { title: "Workspace", items: [
     { to: "/", label: "Overview", icon: LayoutDashboard },
     { to: "/meetings", label: "All Meetings", icon: Video },
+    { to: "/upcoming", label: "Upcoming", icon: CalendarClock },
     { to: "/actions", label: "Action Items", icon: ListChecks },
   ] },
   { title: "Tools", items: [{ to: "/record", label: "Live Recorder", icon: Mic }] },
@@ -47,6 +49,10 @@ export default function App() {
   const { data: gs } = useData<any>("/api/google/status", ["calendar"]);
   // the signed-in user's Google Calendar connection (multi-user) replaces the legacy single-user `google` field
   const conn = gs?.connection;
+  // sidebar badge on "Upcoming": meetings with a link still to come today
+  const dayEnd = new Date(); dayEnd.setHours(24, 0, 0, 0);
+  const { data: todays } = useData<any[]>(conn?.status === "active" ? `/api/calendar/events?meetings=1&from=${Date.now()}&to=${dayEnd.getTime()}` : null, ["calendar", "meeting"]);
+  const upcomingCount = (todays || []).filter(e => !e.declined && !e.all_day).length;
   const state = base && {
     ...base,
     google: gs ? { connected: conn?.status === "active", needsReconnect: conn?.status === "needs_reconnect", email: conn?.googleEmail || gs.user?.email, name: gs.user?.name, lastSyncedAt: conn?.lastSyncedAt, configured: gs.configured } : base.google,
@@ -77,6 +83,7 @@ export default function App() {
   let page;
   if (path.startsWith("/meetings/")) page = <MeetingDetail id={path.slice(10)} toast={toast} />;
   else if (path === "/meetings") page = <Meetings toast={toast} />;
+  else if (path === "/upcoming") page = <Upcoming toast={toast} state={state} />;
   else if (path === "/calendar") page = <Calendar toast={toast} />;
   else if (path === "/actions") page = <Actions state={state} toast={toast} />;
   else if (path === "/record") page = <Record toast={toast} state={state} />;
@@ -109,7 +116,16 @@ export default function App() {
         {SECTIONS.map(sec => (
           <div key={sec.title} className="pt-3.5 flex flex-col gap-px">
             <div className="px-2 pb-1.5 text-[11px] font-medium text-faint">{sec.title}</div>
-            {sec.items.map(n => <NavLink key={n.to} n={n} active={isActive(n.to, path)} badge={n.to === "/" && live > 0 ? live : 0} tag={n.to === "/record" && state?.capture ? (state.capture.paused ? "PAUSED" : "REC") : undefined} />)}
+            {sec.items.map(n => (
+              <NavLink
+                key={n.to}
+                n={n}
+                active={isActive(n.to, path)}
+                badge={n.to === "/" && live > 0 ? live : n.to === "/upcoming" ? upcomingCount : 0}
+                badgeVariant={n.to === "/upcoming" ? "subtle" : "live"}
+                tag={n.to === "/record" && state?.capture ? (state.capture.paused ? "PAUSED" : "REC") : undefined}
+              />
+            ))}
           </div>
         ))}
         <div className="mt-auto flex flex-col gap-px">
@@ -155,7 +171,7 @@ export default function App() {
             <button onClick={() => setReminder(null)} className="p-1 text-mute hover:text-ink cursor-pointer" aria-label="Dismiss"><X className="size-4" /></button>
           </div>
         )}
-        <div className="px-4 md:px-10 py-6 md:py-8 max-w-[1400px] mx-auto">{page}</div>
+        <div className={cx("px-4 md:px-8 py-6 md:py-8 mx-auto", path === "/upcoming" ? "max-w-[1560px]" : "max-w-[1400px]")}>{page}</div>
       </main>
 
       <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-[min(380px,calc(100vw-32px))]">
@@ -190,13 +206,19 @@ function StatusPanel({ state }: { state: any }) {
   );
 }
 
-function NavLink({ n, active, badge = 0, tag }: { n: { to: string; label: string; icon: any }; active: boolean; badge?: number; tag?: string }) {
+function NavLink({ n, active, badge = 0, badgeVariant = "live", tag }: { n: { to: string; label: string; icon: any }; active: boolean; badge?: number; badgeVariant?: "live" | "subtle"; tag?: string }) {
   return (
     <a href={`#${n.to}`} className={cx("flex items-center gap-2.5 rounded-lg px-2 h-[30px] text-[13px] font-medium transition-colors",
       active ? "bg-brand/12 text-ink" : "text-mute hover:text-ink hover:bg-panel-2")}>
       <n.icon className={cx("size-[15px]", active && "text-brand-2")} />{n.label}
       {tag && <span className="ml-auto rounded-md bg-bad/12 px-1.5 text-[10px] font-semibold text-bad">{tag}</span>}
-      {badge > 0 && <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-bad"><span className="size-1.5 rounded-full bg-bad pulse-dot" />{badge}</span>}
+      {badge > 0 && (
+        badgeVariant === "subtle" ? (
+          <span className="ml-auto inline-flex items-center justify-center min-w-[20px] h-[18px] px-1.5 rounded-full bg-panel-2 border border-line-subtle text-[11px] font-medium text-mute">{badge}</span>
+        ) : (
+          <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-bad"><span className="size-1.5 rounded-full bg-bad pulse-dot" />{badge}</span>
+        )
+      )}
     </a>
   );
 }
