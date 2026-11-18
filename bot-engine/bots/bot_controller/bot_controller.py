@@ -121,6 +121,11 @@ class BotController:
         return not (self.pipeline_configuration.record_video or self.pipeline_configuration.rtmp_stream_video or self.pipeline_configuration.websocket_stream_per_participant_video)
 
     def should_modify_dom_for_video_recording_for_web_bots(self):
+        # WMT/Cadence: record the whole Google Meet window (top bar, tiles, controls) instead of only the video area.
+        # Set RECORD_FULL_MEET_SCREEN=false in bot-engine/.env to go back to the cropped, video-only recording.
+        if os.getenv("RECORD_FULL_MEET_SCREEN", "true").lower() != "false" and self.get_meeting_type() == MeetingTypes.GOOGLE_MEET:
+            logger.info("WMT: recording the full Google Meet window (RECORD_FULL_MEET_SCREEN is not 'false')")
+            return False
         return self.pipeline_configuration.record_video or self.pipeline_configuration.rtmp_stream_video
 
     # Constructs the callback we'll use to receive per-participant audio chunks

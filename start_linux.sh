@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bot engine + desktop app (tray + dashboard window; it starts the core itself).
-# While it runs: press R to restart everything (rebuilds the dashboard), Q or Ctrl+C to quit.
+# While it runs: press R to restart everything (bot engine, core, rebuilds the dashboard), Q or Ctrl+C to quit.
 source "$(dirname "$0")/scripts/common.sh"
 prepare
 start_bot_engine
@@ -25,7 +25,7 @@ start_app
 while true; do
   if read -rsn1 -t 1 key; then
     case "$key" in
-      r|R) echo "↻ restarting..."; stop_app; sleep 1; start_app ;;
+      r|R) echo "↻ restarting (app + bot engine)..."; stop_app; bash bot-engine/lab/start.sh; start_app ;;
       q|Q) stop_app; exit 0 ;;
     esac
   fi

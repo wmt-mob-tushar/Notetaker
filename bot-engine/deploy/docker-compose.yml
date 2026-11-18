@@ -27,7 +27,7 @@ x-env: &env
   AWS_RECORDING_STORAGE_BUCKET_NAME: ${S3_BUCKET:-recordings}
   AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
   AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
-  GOOGLE_MEET_SKIP_CAPTIONS: "true"      # WMT patch: no empty caption band in recordings
+  GOOGLE_MEET_SKIP_CAPTIONS: "false"     # WMT patch: captions on (full-screen recording shows them)
   ATTENDEE_LOG_LEVEL: INFO
   TZ: ${TZ:-Asia/Kolkata}
 

@@ -202,6 +202,13 @@ async function finish(meetingId: string, botId: string, bot: any) {
     return;
   }
 
+  if (fs.statSync(video).size < 2048) {   // an empty file: the bot never got into the call (still waiting to be admitted when stopped), so there is nothing to transcribe
+    const joined = (bot.events || []).some((e: any) => e.type === "bot_joined_meeting" || e.type === "bot_recording_permission_granted");
+    updateMeeting(meetingId, { status: "failed", error: joined ? "The recording came out empty." : "The bot was stopped before it was let into the meeting, so nothing was recorded. Admit “" + (getSettings().botName || "Cadence Notetaker") + "” from the waiting room and give it more time.", container: null, ended_at: Date.now() });
+    emit("meeting", { id: meetingId });
+    return;
+  }
+
   const ff = Bun.spawn(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-vn", "-ac", "1", "-ar", "48000", "-c:a", "flac", path.join(m.dir, "audio.flac")], { stdout: "ignore", stderr: "pipe" });
   const ffErr = await new Response(ff.stderr).text();
   const audioOk = (await ff.exited) === 0;

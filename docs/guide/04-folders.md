@@ -89,7 +89,7 @@ Everything is in one folder, `Demo/wmt-notetaker/`: the app plus the bot engine 
 |---|---|
 | `bots/`, `accounts/`, `attendee/` | Attendee's Django apps (upstream code) |
 | `bots/google_meet_bot_adapter/google_meet_chromedriver_payload.js` | **WMT patch:** meeting area fills the whole frame; the bot's self-view is un-mirrored |
-| `bots/google_meet_bot_adapter/google_meet_ui_methods.py` | **WMT patch:** `GOOGLE_MEET_SKIP_CAPTIONS=true` keeps captions off (no empty band) |
+| `bots/google_meet_bot_adapter/google_meet_ui_methods.py` | **WMT patch:** `GOOGLE_MEET_SKIP_CAPTIONS` (now `false`) controls whether the bot turns Meet captions on |
 | `bots/bot_controller/bot_controller.py` | **WMT patch:** "blocked by Google" ends the bot cleanly (no Kubernetes restart) |
 | `lab/` | Our local setup: `docker-compose.lab.yaml`, `start.sh` / `stop.sh`, `bootstrap.py` (bucket + API key); `.api_key`, `minio.env`, `data/` are created locally and git-ignored |
 | `deploy/` | Production server package (bot only): compose, Caddy, `up.sh`, backups, README |

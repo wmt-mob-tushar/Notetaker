@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, KeyRound, Loader2, Check, ArrowLeft, Mic, Speaker, Bot, Laptop, Hand, ShieldCheck, AudioLines, Cloud, GitBranch, CalendarDays, RefreshCw, Cpu, X, FolderOpen, Sparkles, Headphones, Volume2, CheckCircle2, MinusCircle } from "lucide-react";
+import { Download, KeyRound, Loader2, Check, ArrowLeft, Mic, Speaker, Bot, Laptop, Hand, ShieldCheck, AudioLines, Cloud, GitBranch, CalendarDays, RefreshCw, Cpu, X, FolderOpen, Sparkles, Headphones, Volume2, CheckCircle2, MinusCircle, ChevronRight } from "lucide-react";
 import { api, useData, useEvents, isDesktop, connectGoogle } from "../api.ts";
 import { Toggle, Select, confirmDialog, cx } from "../ui.tsx";
 
@@ -12,8 +12,35 @@ const STEPS = [
   { t: "Done", s: "Open your workspace" },
 ];
 const SAVE_KEY = "wmt-onboarding";
-type Saved = { step?: number; reached?: number; mic?: string; monitor?: string; mode?: "local" | "hybrid" | "cloud"; auto?: boolean; method?: "bot" | "desktop" | "ask"; confirm?: boolean };
+type Saved = { step?: number; reached?: number; onboarded?: boolean; mic?: string; monitor?: string; mode?: "local" | "hybrid" | "cloud"; auto?: boolean; method?: "bot" | "desktop" | "ask"; confirm?: boolean };
 const saved: Saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || "{}"); } catch { return {}; } })();
+const isAlreadyOnboarded = () => {
+  try {
+    return localStorage.getItem("wmt-onboarded") === "1" || saved.onboarded === true;
+  } catch {
+    return false;
+  }
+};
+const getStepFromHash = (): number | null => {
+  try {
+    const h = window.location.hash || "";
+    const m = h.match(/[?&]step=([^&]+)/);
+    if (!m) return null;
+    const v = m[1].toLowerCase();
+    const map: Record<string, number> = {
+      welcome: 0,
+      audio: 1, mic: 1,
+      ai: 2, models: 2,
+      calendar: 3, cal: 3,
+      recording: 4, record: 4,
+      done: 5, summary: 5,
+    };
+    if (map[v] !== undefined) return map[v];
+    const n = parseInt(v, 10);
+    if (!isNaN(n) && n >= 0 && n <= 5) return n;
+  } catch {}
+  return null;
+};
 const ls = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} } };
 const norm = (db?: number) => (db === undefined || db <= -60 ? 0 : Math.min(1, (db + 60) / 60));
 
@@ -38,8 +65,18 @@ function Radio({ on, icon: I, title, sub, tag, onClick, disabled }: { on: boolea
 }
 
 export default function Onboarding() {
-  const [step, setStep] = useState(Math.min(5, Math.max(0, saved.step ?? 0)));
-  const [reached, setReached] = useState(Math.min(5, Math.max(saved.reached ?? 0, saved.step ?? 0)));   // furthest step visited: steps before it stay ticked when you go back
+  const hashStep = getStepFromHash();
+  const initiallyOnboarded = isAlreadyOnboarded();
+  const [step, setStep] = useState(() => {
+    if (hashStep !== null) return hashStep;
+    if (saved.step !== undefined && saved.step > 0) return Math.min(5, saved.step);
+    if (initiallyOnboarded) return 5;
+    return 0;
+  });
+  const [reached, setReached] = useState(() => {
+    if (initiallyOnboarded) return 5;
+    return Math.min(5, Math.max(saved.reached ?? 0, saved.step ?? 0));
+  });
   useEffect(() => { setReached(r => Math.max(r, step)); }, [step]);
   const { data: state, reload: reloadState } = useData<any>("/api/state", ["capture"]);
   const { data: dev, reload: rescan } = useData<any>("/api/capture/devices", []);
@@ -71,6 +108,19 @@ export default function Onboarding() {
   const [keyBusy, setKeyBusy] = useState<string | null>(null);
   const [keyMsg, setKeyMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
   const loaded = useRef(false);
+
+  const isOnboarded = Boolean(state?.settings?.onboarded || initiallyOnboarded);
+
+  useEffect(() => {
+    if (!state) return;
+    if (state.settings?.onboarded) {
+      try { localStorage.setItem("wmt-onboarded", "1"); } catch {}
+      setReached(5);
+      if (step === 0 && hashStep === null && (saved.step === undefined || saved.step === 0)) {
+        setStep(5);
+      }
+    }
+  }, [state?.settings?.onboarded]);
 
   // start from what's already configured
   useEffect(() => {
@@ -132,9 +182,43 @@ export default function Onboarding() {
   }
   // remember it on the server (so the website and the desktop app agree), then reload to refresh the app state
   // keep the progress: leaving for Google sign-in (or a reload) must not throw the wizard back to step 1
-  useEffect(() => { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ step, reached, mic, monitor, mode, auto, method, confirm })); } catch {} }, [step, reached, mic, monitor, mode, auto, method, confirm]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        step,
+        reached,
+        onboarded: isOnboarded,
+        mic,
+        monitor,
+        mode,
+        auto,
+        method,
+        confirm,
+      }));
+    } catch {}
+  }, [step, reached, isOnboarded, mic, monitor, mode, auto, method, confirm]);
+
   const finish = async (to: string) => {
-    try { localStorage.removeItem(SAVE_KEY); } catch {} await patch({ onboarded: true }).catch(() => {}); location.hash = to; location.reload(); };
+    try {
+      localStorage.setItem("wmt-onboarded", "1");
+      localStorage.setItem(SAVE_KEY, JSON.stringify({
+        step: 5,
+        reached: 5,
+        onboarded: true,
+        mic,
+        monitor,
+        mode,
+        auto,
+        method,
+        confirm,
+      }));
+    } catch {}
+    await patch({ onboarded: true }).catch(() => {});
+    location.hash = to;
+    if (!state?.settings?.onboarded) {
+      location.reload();
+    }
+  };
 
   const defaultDir = state?.disk?.dir ? `${state.disk.dir.replace(/^\/home\/[^/]+/, "~")}/meetings` : "~/WMT-Notetaker/meetings";
   const shownDir = saveDir ?? (state?.settings?.saveDir ? state.settings.saveDir.replace(/^\/home\/[^/]+/, "~") : defaultDir);
@@ -208,27 +292,69 @@ export default function Onboarding() {
   const watchedN = (cals?.calendars || []).filter((c: any) => c.watched).length;
   const keepLabel = KEEP_OPTIONS.find(o => o[0] === keepShown)?.[1] || "";
   const summary = [
-    { icon: Mic, label: "Microphone", value: micOk ? devName(mic || dev?.defaultSource || "", "System default") : "No microphone found", ok: micOk },
-    { icon: Speaker, label: "System audio", value: sysLive ? `Capturing · ${devName((monitor || `${dev?.defaultSink}.monitor`) as string, "System default")}` : "Not tested · mic only", ok: sysLive },
-    { icon: Cpu, label: "Local AI", value: offline ? "Offline models installed" : "No offline models", ok: offline },
-    { icon: Cloud, label: "Cloud AI", value: cloudKey ? `${[keys?.groq && "Groq", keys?.sarvam && "Sarvam"].filter(Boolean).join(" + ")} key added` : "Skipped · add later in Settings", ok: cloudKey },
-    { icon: CalendarDays, label: "Calendar", value: gConnected ? `Google · ${watchedN || 1} calendar${(watchedN || 1) === 1 ? "" : "s"} watched` : "Not connected · add it later in Calendar", ok: gConnected },
-    { icon: Bot, label: "Recording", value: `${method === "bot" ? "Cloud bot" : method === "desktop" ? "Desktop recorder" : "Ask every time"} · FLAC · keep ${keepLabel.toLowerCase().replace("until i delete them", "until I delete")}`, ok: true },
+    { icon: Mic, label: "Microphone", value: micOk ? devName(mic || dev?.defaultSource || "", "System default") : "No microphone found", ok: micOk, step: 1 },
+    { icon: Speaker, label: "System audio", value: sysLive ? `Capturing · ${devName((monitor || `${dev?.defaultSink}.monitor`) as string, "System default")}` : "Not tested · mic only", ok: sysLive, step: 1 },
+    { icon: Cpu, label: "Local AI", value: offline ? "Offline models installed" : "No offline models", ok: offline, step: 2 },
+    { icon: Cloud, label: "Cloud AI", value: cloudKey ? `${[keys?.groq && "Groq", keys?.sarvam && "Sarvam"].filter(Boolean).join(" + ")} key added` : "Skipped · add later in Settings", ok: cloudKey, step: 2 },
+    { icon: CalendarDays, label: "Calendar", value: gConnected ? `Google · ${watchedN || 1} calendar${(watchedN || 1) === 1 ? "" : "s"} watched` : "Not connected · add it later in Calendar", ok: gConnected, step: 3 },
+    { icon: Bot, label: "Recording", value: `${method === "bot" ? "Cloud bot" : method === "desktop" ? "Desktop recorder" : "Ask every time"} · FLAC · keep ${keepLabel.toLowerCase().replace("until i delete them", "until I delete")}`, ok: true, step: 4 },
   ];
 
   return (
     <div className="h-full flex bg-bg text-ink">
       <aside className="hidden md:flex w-[290px] shrink-0 flex-col border-r border-line-subtle bg-sidebar p-5">
-        <div className="flex items-center gap-3 px-2 pt-1 pb-8"><img src="/logo.svg" alt="" className="size-8" /><span className="text-[18px] font-semibold tracking-tight">Cadence</span></div>
+        <div className="flex items-center justify-between px-2 pt-1 pb-6">
+          <div className="flex items-center gap-3">
+            <img src="/logo.svg" alt="" className="size-8" />
+            <span className="text-[18px] font-semibold tracking-tight">Cadence</span>
+          </div>
+          {isOnboarded && (
+            <a href="#/" className="inline-flex items-center gap-1 text-[12px] text-mute hover:text-ink transition-colors" title="Return to dashboard">
+              <ArrowLeft className="size-3.5" /> Dashboard
+            </a>
+          )}
+        </div>
         <nav className="space-y-1 flex-1">
-          {STEPS.map((s, i) => (
-            <button key={s.t} onClick={() => i <= reached && setStep(i)} className={cx("w-full flex items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left", i === step ? "border-line-subtle bg-panel" : "border-transparent", i > reached ? "opacity-70 cursor-default" : "cursor-pointer")}>
-              <span className={cx("size-8 shrink-0 rounded-full grid place-items-center text-[13px] font-semibold", i === step ? "bg-brand text-white" : i < reached || (i === reached && i < step) ? "bg-ok/15 text-ok" : "bg-panel-2 text-mute")}>{i === step ? i + 1 : i < reached ? <Check className="size-4" /> : i + 1}</span>
-              <span><span className="block text-[15px] font-medium">{s.t}</span><span className="block text-[12.5px] text-mute">{s.s}</span></span>
-            </button>
-          ))}
+          {STEPS.map((s, i) => {
+            const isDone = isOnboarded ? i !== step : (i < reached || (i === reached && i < step));
+            return (
+              <button
+                key={s.t}
+                onClick={() => (i <= reached || isOnboarded) && setStep(i)}
+                className={cx(
+                  "w-full flex items-center gap-3.5 rounded-xl border px-3.5 py-3 text-left transition-colors",
+                  i === step ? "border-line-subtle bg-panel shadow-xs" : "border-transparent hover:bg-panel-2/50",
+                  i > reached && !isOnboarded ? "opacity-60 cursor-default" : "cursor-pointer"
+                )}
+              >
+                <span
+                  className={cx(
+                    "size-8 shrink-0 rounded-full grid place-items-center text-[13px] font-semibold transition-colors",
+                    i === step ? "bg-brand text-white" : isDone ? "bg-ok/15 text-ok" : "bg-panel-2 text-mute"
+                  )}
+                >
+                  {i === step ? i + 1 : isDone ? <Check className="size-4" strokeWidth={2.5} /> : i + 1}
+                </span>
+                <span>
+                  <span className="block text-[15px] font-medium">{s.t}</span>
+                  <span className="block text-[12.5px] text-mute">{i === 5 && isOnboarded ? "Setup summary & status" : s.s}</span>
+                </span>
+              </button>
+            );
+          })}
         </nav>
-        <button onClick={() => finish("/")} className="mb-3 self-start px-2 text-[13px] text-faint hover:text-ink cursor-pointer">Skip setup</button>
+        {isOnboarded ? (
+          <a
+            href="#/"
+            className="mb-3 self-start inline-flex items-center gap-2 px-2 text-[13px] text-mute hover:text-ink cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="size-3.5" /> Back to dashboard
+          </a>
+        ) : (
+          <button onClick={() => finish("/")} className="mb-3 self-start px-2 text-[13px] text-faint hover:text-ink cursor-pointer">
+            Skip setup
+          </button>
+        )}
         <div className="rounded-xl border border-line-subtle bg-panel p-4">
           <div className="flex items-center gap-2 text-[14px] font-semibold"><ShieldCheck className="size-4 text-ok" />Private by default</div>
           <p className="mt-2 text-[12.5px] leading-relaxed text-mute">Recordings stay on this computer. Nothing leaves your device unless you enable cloud sync or a cloud AI provider.</p>
@@ -238,7 +364,7 @@ export default function Onboarding() {
       <section className="flex-1 min-w-0 flex flex-col">
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-[860px] px-6 md:px-10 py-14">
-            {step === 0 && <Welcome onSignIn={connectGoogle} />}
+            {step === 0 && <Welcome onSignIn={connectGoogle} onboarded={isOnboarded} onReview={() => setStep(5)} />}
             {step === 1 && (
               <Page eyebrow="Step 2 of 6" title="Let Cadence hear your meetings" text="Your voice and everyone else's are captured as two separate sources. Both need access so transcripts include every participant.">
                 <div className="grid gap-4 md:grid-cols-2">
@@ -432,24 +558,42 @@ export default function Onboarding() {
             {step === 5 && (
               <div className="fade-in">
                 <span className="grid size-[88px] place-items-center rounded-full border border-ok/40 bg-ok/10 text-ok"><Check className="size-10" strokeWidth={2.2} /></span>
-                <div className="mt-8 font-mono text-[12px] uppercase tracking-[.18em] text-brand-2">Step 6 of 6</div>
-                <h1 className="mt-4 text-[36px] font-semibold leading-tight tracking-[-0.02em]">You're all set{firstName ? `, ${firstName}` : ""}</h1>
-                <p className="mt-3 text-[15px] text-mute">Here's what Cadence will do from now on.</p>
-                <div className="mt-8 divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
+                <div className="mt-8 font-mono text-[12px] uppercase tracking-[.18em] text-brand-2">
+                  {isOnboarded ? "Setup complete" : "Step 6 of 6"}
+                </div>
+                <h1 className="mt-4 text-[36px] font-semibold leading-tight tracking-[-0.02em]">
+                  {isOnboarded ? "Your setup summary" : `You're all set${firstName ? `, ${firstName}` : ""}`}
+                </h1>
+                <p className="mt-3 text-[15px] text-mute">
+                  {isOnboarded
+                    ? "Here are your current setup options. Click any option below or in the sidebar to review or change settings."
+                    : "Here's what Cadence will do from now on."}
+                </p>
+                <div className="mt-8 divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel overflow-hidden">
                   {summary.map(r => (
-                    <div key={r.label} className="flex items-center gap-4 px-5 py-4">
-                      <r.icon className="size-[18px] shrink-0 text-mute" />
-                      <span className="w-36 shrink-0 text-[15px] font-medium">{r.label}</span>
-                      <span className="min-w-0 flex-1 truncate text-[14px] text-mute">{r.value}</span>
+                    <button
+                      key={r.label}
+                      type="button"
+                      onClick={() => setStep(r.step)}
+                      className="w-full flex items-center gap-4 px-5 py-4 text-left hover:bg-panel-2/70 transition-colors cursor-pointer group"
+                    >
+                      <r.icon className="size-[18px] shrink-0 text-mute group-hover:text-brand-2 transition-colors" />
+                      <span className="w-36 shrink-0 text-[15px] font-medium text-ink">{r.label}</span>
+                      <span className="min-w-0 flex-1 truncate text-[14px] text-mute group-hover:text-ink transition-colors">{r.value}</span>
+                      <span className="text-[12.5px] font-medium text-brand-2 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1 shrink-0">
+                        Configure <ChevronRight className="size-3.5" />
+                      </span>
                       {r.ok ? <CheckCircle2 className="size-5 shrink-0 text-ok" /> : <MinusCircle className="size-5 shrink-0 text-faint" />}
-                    </div>
+                    </button>
                   ))}
                 </div>
                 {next1 && (
                   <div className="mt-6 flex items-center gap-4 rounded-xl border border-brand/40 bg-brand/10 px-5 py-4">
                     <Bot className="size-[18px] shrink-0 text-brand-2" />
-                    <div className="min-w-0"><div className="truncate text-[15px] font-medium">First up: {next1.title || "Untitled meeting"}</div>
-                      <div className="truncate text-[13.5px] text-mute">{whenLabel(next1.start)}{next1.platform === "google_meet" ? " on Google Meet" : ""}{next1.bot_enabled ? " · the bot will join automatically" : ""}</div></div>
+                    <div className="min-w-0">
+                      <div className="truncate text-[15px] font-medium">First up: {next1.title || "Untitled meeting"}</div>
+                      <div className="truncate text-[13.5px] text-mute">{whenLabel(next1.start)}{next1.platform === "google_meet" ? " on Google Meet" : ""}{next1.bot_enabled ? " · the bot will join automatically" : ""}</div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -457,16 +601,35 @@ export default function Onboarding() {
           </div>
         </div>
 
-        {(
-          <footer className="flex items-center gap-4 border-t border-line-subtle px-6 md:px-10 py-4">
-            {step > 0 ? <button onClick={() => setStep(s => s - 1)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-line px-4 text-[14px] hover:bg-panel-2 cursor-pointer"><ArrowLeft className="size-4" />Back</button> : <span />}
-            <span className="flex-1" />
-            {step > 0 && step < 5 && <button onClick={() => setStep(s => s + 1)} className="h-10 px-3 text-[14px] text-mute hover:text-ink cursor-pointer">Skip for now</button>}
-            {step === 5
-              ? <button onClick={() => finish("/")} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer">Go to workspace</button>
-              : <button onClick={next} disabled={!canContinue || saving} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 disabled:pointer-events-none cursor-pointer">{step === 0 ? "Start setup" : "Continue"}</button>}
-          </footer>
-        )}
+        <footer className="flex items-center gap-4 border-t border-line-subtle px-6 md:px-10 py-4">
+          {step > 0 ? (
+            <button onClick={() => setStep(s => s - 1)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-line px-4 text-[14px] hover:bg-panel-2 cursor-pointer">
+              <ArrowLeft className="size-4" />Back
+            </button>
+          ) : (
+            <span />
+          )}
+          <span className="flex-1" />
+          {isOnboarded && step > 0 && step < 5 && (
+            <button onClick={() => setStep(5)} className="h-10 px-3.5 text-[14px] text-mute hover:text-ink cursor-pointer">
+              Back to summary
+            </button>
+          )}
+          {!isOnboarded && step > 0 && step < 5 && (
+            <button onClick={() => setStep(s => s + 1)} className="h-10 px-3 text-[14px] text-mute hover:text-ink cursor-pointer">
+              Skip for now
+            </button>
+          )}
+          {step === 5 ? (
+            <button onClick={() => finish("/")} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer">
+              {isOnboarded ? "Back to dashboard" : "Go to workspace"}
+            </button>
+          ) : (
+            <button onClick={next} disabled={!canContinue || saving} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 disabled:pointer-events-none cursor-pointer">
+              {step === 0 ? (isOnboarded ? "Review setup" : "Start setup") : (isOnboarded ? "Save & Continue" : "Continue")}
+            </button>
+          )}
+        </footer>
       </section>
     </div>
   );
@@ -487,13 +650,24 @@ const Row = ({ title, sub, children }: { title: string; sub?: any; children: any
   <div className="flex items-center gap-4 px-5 py-4"><div className="min-w-0 flex-1"><div className="text-[14.5px] font-medium">{title}</div>{sub && <div className="text-[12.5px] text-mute">{sub}</div>}</div>{children}</div>
 );
 
-function Welcome({ onSignIn }: { onSignIn: () => void }) {
+function Welcome({ onSignIn, onboarded, onReview }: { onSignIn: () => void; onboarded?: boolean; onReview?: () => void }) {
   return (
     <div className="fade-in">
       <div className="font-mono text-[12px] uppercase tracking-[.18em] text-brand-2">WebMob internal tool</div>
       <h1 className="mt-5 text-[44px] font-semibold leading-[1.1] tracking-[-0.02em]">Meetings that take their own notes</h1>
       <p className="mt-4 max-w-[640px] text-[16px] leading-relaxed text-mute">Cadence records your calls, transcribes them on this computer, and turns every meeting into decisions and follow-ups you can search.</p>
-      <div className="mt-10 divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
+      {onboarded && (
+        <div className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-ok/30 bg-ok/10 px-5 py-3.5 text-[14px]">
+          <div className="flex items-center gap-2 text-ok font-medium">
+            <CheckCircle2 className="size-4 shrink-0" />
+            Cadence setup is already complete.
+          </div>
+          <button onClick={onReview} className="h-8 rounded-lg bg-brand px-3 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer">
+            Open setup summary
+          </button>
+        </div>
+      )}
+      <div className="mt-8 divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
         {[
           [AudioLines, "Two sources, never mixed up", "Your mic and the other side are recorded as separate tracks, so every speaker is clear."],
           [Bot, "A bot that shows up for you", "Cadence Notetaker joins Google Meet from your calendar, even when your laptop is closed."],

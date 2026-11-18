@@ -8,7 +8,7 @@ x-attendee-env: &attendee-env
   STORAGE_PROTOCOL: s3
   AWS_ENDPOINT_URL: http://minio:9000
   AWS_DEFAULT_REGION: us-east-1
-  GOOGLE_MEET_SKIP_CAPTIONS: "true"   # WMT: no caption band in recordings; WMT Notetaker transcribes itself
+  GOOGLE_MEET_SKIP_CAPTIONS: "false"  # WMT: captions ON, so the full-screen recording shows live captions
 
 services:
   attendee-app-local:

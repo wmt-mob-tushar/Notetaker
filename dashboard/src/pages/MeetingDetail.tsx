@@ -453,7 +453,71 @@ function PlayerCard({ m, media, src, audioSrc, t, setT, live, segs, speakers, se
   useEffect(() => { if (el) { el.playbackRate = rate; el.volume = vol; } }, [rate, vol, el, src]);
   const toggle = () => { if (!el) return; el.paused ? el.play().catch(() => {}) : el.pause(); };
   const jump = (d: number) => { if (el) el.currentTime = Math.min(total, Math.max(0, el.currentTime + d)); };
-  const scrub = (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); if (el) el.currentTime = ((e.clientX - r.left) / r.width) * total; };
+
+  const [isDragging, setIsDragging] = useState(false);
+  const isDraggingRef = useRef(false);
+  const wasPlayingRef = useRef(false);
+  const activeTargetRef = useRef<HTMLElement | null>(null);
+
+  const getTimeFromPointer = (clientX: number, target: HTMLElement) => {
+    const r = target.getBoundingClientRect();
+    if (r.width <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    return ratio * total;
+  };
+
+  const startScrub = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const target = e.currentTarget;
+    activeTargetRef.current = target;
+    const wasPlaying = el ? !el.paused : false;
+    wasPlayingRef.current = wasPlaying;
+    if (el && wasPlaying) el.pause();
+    isDraggingRef.current = true;
+    setIsDragging(true);
+
+    const time = getTimeFromPointer(e.clientX, target);
+    setT(time);
+    if (el) el.currentTime = time;
+  };
+
+  useEffect(() => {
+    if (!isDragging) return;
+    const onMove = (e: PointerEvent) => {
+      if (!activeTargetRef.current) return;
+      const time = getTimeFromPointer(e.clientX, activeTargetRef.current);
+      setT(time);
+      if (el) el.currentTime = time;
+    };
+    const onUp = () => {
+      isDraggingRef.current = false;
+      setIsDragging(false);
+      activeTargetRef.current = null;
+      if (wasPlayingRef.current && el) {
+        el.play().catch(() => {});
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [isDragging, total, el, setT]);
+
+  const onWheel = (e: React.WheelEvent<HTMLElement>) => {
+    e.preventDefault();
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (delta === 0) return;
+    const dir = delta > 0 ? 1 : -1;
+    const nextTime = Math.max(0, Math.min(total, (el?.currentTime ?? t) + dir * 2));
+    setT(nextTime);
+    if (el) el.currentTime = nextTime;
+  };
+
   const pct = Math.min(100, (t / total) * 100);
   const topics: any[] = m.summary?.topics || [];
   // as many bars as fit (one per 4 px): a fixed count collapses to zero-width bars in a narrow card
@@ -467,7 +531,16 @@ function PlayerCard({ m, media, src, audioSrc, t, setT, live, segs, speakers, se
   const fit = (raw: number[]) => Array.from({ length: cols }, (_, i) => { const a = Math.floor(i * raw.length / cols), b = Math.max(a + 1, Math.floor((i + 1) * raw.length / cols)); let mx = 0; for (let j = a; j < b; j++) mx = Math.max(mx, raw[j]); return mx; });
   const bars = fit(peaks || Array.from({ length: 400 }, () => 0.12));
   const tracks = [{ name: "Microphone", sub: "mic.flac", peaks: abs(micPeaks), color: "var(--accent)" }, { name: "System audio", sub: "system.flac", peaks: abs(sysPeaks), color: "var(--blue)" }].filter(x => x.peaks);
-  const mediaProps = { ref: media, src: src || undefined, onTimeUpdate: (e: any) => setT(e.currentTarget.currentTime), onLoadedMetadata: (e: any) => setDur(e.currentTarget.duration || 0), onPlay: () => setPlaying(true), onPause: () => setPlaying(false) };
+  const mediaProps = {
+    ref: media,
+    src: src || undefined,
+    onTimeUpdate: (e: any) => {
+      if (!isDraggingRef.current) setT(e.currentTarget.currentTime);
+    },
+    onLoadedMetadata: (e: any) => setDur(e.currentTarget.duration || 0),
+    onPlay: () => setPlaying(true),
+    onPause: () => setPlaying(false),
+  };
   return (
     <div className="rounded-xl border border-line-subtle bg-panel overflow-hidden">
       {src && m.video_file && <video {...mediaProps} onClick={toggle} className="w-full aspect-video bg-black cursor-pointer" />}
@@ -486,13 +559,33 @@ function PlayerCard({ m, media, src, audioSrc, t, setT, live, segs, speakers, se
                 <div className="relative h-7 mb-2">{topics.map((tp, i) => { const a = toSecs(tp.start), b = topics[i + 1] ? toSecs(topics[i + 1].start) : total; const on = t >= a && t < b;
                   return <button key={i} onClick={() => seek(a)} title={tp.title} className={cx("absolute top-0 h-full truncate rounded-md px-2 text-left text-[11.5px] cursor-pointer", on ? "bg-brand/20 text-brand-2" : "bg-panel-2 text-faint hover:text-ink")} style={{ left: `${(a / total) * 100}%`, width: `calc(${((b - a) / total) * 100}% - 3px)` }}>{tp.title}</button>; })}</div>
               )}
-              <div ref={wrap} className="relative h-[72px] cursor-pointer" onClick={scrub}>
+              <div
+                ref={wrap}
+                className="relative h-[72px] cursor-pointer select-none touch-none group"
+                onPointerDown={startScrub}
+                onWheel={onWheel}
+              >
                 <div className="absolute inset-0 flex items-center gap-[2px]">
                   {bars.map((v, i) => <span key={i} className="flex-1 min-w-[1px] rounded-full" style={{ height: `${Math.max(6, v * 100)}%`, background: i / bars.length * 100 <= pct ? "var(--accent)" : "var(--panel-3)" }} />)}
                 </div>
                 <span className="absolute top-0 bottom-0 w-px bg-bad" style={{ left: `${pct}%` }} />
               </div>
-              <div className="h-1 rounded-full bg-panel-3 mt-2 overflow-hidden"><div className="h-full bg-brand" style={{ width: `${pct}%` }} /></div>
+              <div
+                className="relative py-2 -my-1 cursor-pointer select-none touch-none group"
+                onPointerDown={startScrub}
+                onWheel={onWheel}
+              >
+                <div className="h-1.5 group-hover:h-2 transition-all rounded-full bg-panel-3 overflow-hidden">
+                  <div className="h-full bg-brand rounded-full" style={{ width: `${pct}%` }} />
+                </div>
+                <div
+                  className={cx(
+                    "absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-3.5 rounded-full bg-white shadow-md ring-2 ring-brand-2 pointer-events-none transition-transform duration-75",
+                    isDragging ? "scale-125 opacity-100" : "scale-100 opacity-90 group-hover:scale-110 group-hover:opacity-100"
+                  )}
+                  style={{ left: `${pct}%` }}
+                />
+              </div>
             </div>
           </div>
           {tracks.length > 0 && (
@@ -500,7 +593,11 @@ function PlayerCard({ m, media, src, audioSrc, t, setT, live, segs, speakers, se
               {tracks.map(tr => (
                 <div key={tr.name} className="grid gap-4 md:grid-cols-[170px_minmax(0,1fr)] items-center">
                   <div className="rounded-lg bg-panel-2 px-3 py-2"><div className="flex items-center gap-2 text-[12.5px] font-semibold"><span className="w-[3px] h-4 rounded-full" style={{ background: tr.color }} />{tr.name}</div><div className="text-[11px] text-faint mt-0.5">{tr.sub}</div></div>
-                  <div className="relative h-11 min-w-0 cursor-pointer" onClick={scrub}>
+                  <div
+                    className="relative h-11 min-w-0 cursor-pointer select-none touch-none"
+                    onPointerDown={startScrub}
+                    onWheel={onWheel}
+                  >
                     <div className="absolute inset-0 flex items-center gap-[2px]">{fit(tr.peaks!).map((v, i) => <span key={i} className="flex-1 min-w-[1px] rounded-full" style={{ height: `${Math.max(5, v * 100)}%`, background: i / cols * 100 <= pct ? tr.color : "var(--panel-3)", opacity: i / cols * 100 <= pct ? 1 : 0.8 }} />)}</div>
                     <span className="absolute top-0 bottom-0 w-px bg-bad" style={{ left: `${pct}%` }} />
                   </div>
@@ -591,23 +688,200 @@ function VideoCard({ m, media, src, t, setT, seek }: any) {
   const next = chapters[ci + 1];
   const speeds = [0.75, 1, 1.25, 1.5, 2];
   const ctl = "size-9 grid place-items-center rounded-lg text-mute hover:text-ink hover:bg-panel-2 cursor-pointer";
+
+  const [isDragging, setIsDragging] = useState(false);
+  const isDraggingRef = useRef(false);
+  const wasPlayingRef = useRef(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [hoverX, setHoverX] = useState<number | null>(null);
+
+  const getTimeFromPointer = (clientX: number) => {
+    if (!barRef.current) return 0;
+    const rect = barRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    return ratio * total;
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const wasPlaying = el ? !el.paused : false;
+    wasPlayingRef.current = wasPlaying;
+    if (el && wasPlaying) el.pause();
+    isDraggingRef.current = true;
+    setIsDragging(true);
+
+    const time = getTimeFromPointer(e.clientX);
+    setT(time);
+    if (el) el.currentTime = time;
+  };
+
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const onPointerMove = (e: PointerEvent) => {
+      const time = getTimeFromPointer(e.clientX);
+      setT(time);
+      if (el) el.currentTime = time;
+    };
+
+    const onPointerUp = () => {
+      isDraggingRef.current = false;
+      setIsDragging(false);
+      if (wasPlayingRef.current && el) {
+        el.play().catch(() => {});
+      }
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+    };
+  }, [isDragging, total, el, setT]);
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!barRef.current) return;
+    const rect = barRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setHoverTime(ratio * total);
+    setHoverX(ratio * 100);
+  };
+
+  const onPointerLeave = () => {
+    setHoverTime(null);
+    setHoverX(null);
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (delta === 0) return;
+    const dir = delta > 0 ? 1 : -1;
+    const nextTime = Math.max(0, Math.min(total, (el?.currentTime ?? t) + dir * 2));
+    setT(nextTime);
+    if (el) el.currentTime = nextTime;
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      e.preventDefault();
+      jump(-5);
+    } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      e.preventDefault();
+      jump(5);
+    } else if (e.key === " " || e.key === "k") {
+      e.preventDefault();
+      toggle();
+    }
+  };
+
   return (
     <div className="rounded-xl border border-line-subtle bg-panel overflow-hidden">
       <div className="p-3">
-        {src ? <video ref={media} src={src} onClick={toggle} onTimeUpdate={e => setT(e.currentTarget.currentTime)} onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          className={cx("w-full rounded-lg bg-black cursor-pointer", audioOnly ? "h-0 opacity-0 pointer-events-none" : "aspect-video")} />
-          : <div className="aspect-video grid place-items-center rounded-lg bg-bg/60 text-mute text-sm">No recording</div>}
-        {audioOnly && <div className="grid place-items-center h-40 rounded-lg bg-bg/60 text-mute"><div className="text-center"><AudioLines className="size-8 mx-auto text-brand-2" /><div className="text-[13px] mt-2">Audio only · {m.title}</div></div></div>}
+        {src ? (
+          <video
+            ref={media}
+            src={src}
+            onClick={toggle}
+            onTimeUpdate={e => {
+              if (!isDraggingRef.current) setT(e.currentTarget.currentTime);
+            }}
+            onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            className={cx("w-full rounded-lg bg-black cursor-pointer", audioOnly ? "h-0 opacity-0 pointer-events-none" : "aspect-video")}
+          />
+        ) : (
+          <div className="aspect-video grid place-items-center rounded-lg bg-bg/60 text-mute text-sm">No recording</div>
+        )}
+        {audioOnly && (
+          <div className="grid place-items-center h-40 rounded-lg bg-bg/60 text-mute">
+            <div className="text-center">
+              <AudioLines className="size-8 mx-auto text-brand-2" />
+              <div className="text-[13px] mt-2">Audio only · {m.title}</div>
+            </div>
+          </div>
+        )}
       </div>
       <div className="px-5 pb-4 space-y-3">
         <div>
-          <div className="flex gap-1">
-            {chapters.map((c, i) => {
-              const fill = Math.min(1, Math.max(0, (t - c.a) / Math.max(1, c.b - c.a)));
-              return <button key={i} onClick={() => seek(c.a)} title={c.title} className="h-1.5 rounded-full bg-panel-3 overflow-hidden cursor-pointer" style={{ flex: Math.max(1, c.b - c.a) }}><span className="block h-full rounded-full bg-brand" style={{ width: `${fill * 100}%` }} /></button>;
-            })}
+          <div
+            ref={barRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerLeave={onPointerLeave}
+            onWheel={onWheel}
+            onKeyDown={onKeyDown}
+            tabIndex={0}
+            role="slider"
+            aria-label="Video scrubber"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={Math.round(t)}
+            aria-valuetext={hms(t)}
+            className="group relative py-2.5 -my-2 cursor-pointer select-none touch-none outline-none"
+          >
+            {/* Hover tooltip */}
+            {hoverTime !== null && hoverX !== null && !isDragging && (
+              <div
+                className="absolute -top-7 -translate-x-1/2 pointer-events-none px-2 py-0.5 rounded bg-panel-2 border border-line text-[11.5px] font-mono text-ink shadow-lg whitespace-nowrap z-20 flex items-center gap-1.5"
+                style={{ left: `${Math.min(95, Math.max(5, hoverX))}%` }}
+              >
+                <span className="text-brand-2 font-semibold">{hms(hoverTime)}</span>
+                {(() => {
+                  const hc = chapters.find(c => hoverTime >= c.a && hoverTime < c.b);
+                  return hc?.title ? <span className="text-mute truncate max-w-[200px]">· {hc.title}</span> : null;
+                })()}
+              </div>
+            )}
+
+            {/* Chapters track */}
+            <div className="flex gap-1 h-1.5 group-hover:h-2 transition-all duration-150 rounded-full overflow-hidden bg-panel-3">
+              {chapters.map((c, i) => {
+                const fill = Math.min(1, Math.max(0, (t - c.a) / Math.max(0.001, c.b - c.a)));
+                const hoverFill = hoverTime !== null ? Math.min(1, Math.max(0, (hoverTime - c.a) / Math.max(0.001, c.b - c.a))) : 0;
+                return (
+                  <div
+                    key={i}
+                    title={c.title}
+                    className="relative h-full bg-panel-3 rounded-full overflow-hidden"
+                    style={{ flex: Math.max(1, c.b - c.a) }}
+                  >
+                    {/* Hover ghost preview */}
+                    {hoverTime !== null && !isDragging && (
+                      <div
+                        className="absolute inset-y-0 left-0 bg-brand/35 rounded-full pointer-events-none"
+                        style={{ width: `${hoverFill * 100}%` }}
+                      />
+                    )}
+                    {/* Played fill */}
+                    <div
+                      className="relative h-full bg-brand rounded-full pointer-events-none"
+                      style={{ width: `${fill * 100}%` }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Scrubber thumb / handle */}
+            <div
+              className={cx(
+                "absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-3.5 rounded-full bg-white shadow-md ring-2 ring-brand-2 pointer-events-none transition-transform duration-75",
+                isDragging ? "scale-125 opacity-100" : "scale-100 opacity-90 group-hover:scale-110 group-hover:opacity-100"
+              )}
+              style={{ left: `${Math.min(100, Math.max(0, (t / total) * 100))}%` }}
+            />
           </div>
-          <div className="mt-2 flex items-center justify-between gap-4 text-[12.5px] text-mute">
+
+          <div className="mt-1 flex items-center justify-between gap-4 text-[12.5px] text-mute">
             <span className="truncate">{chapters[ci]?.title ? `Chapter ${ci + (lead ? 0 : 1)} · ${chapters[ci].title}` : ""}</span>
             {next?.title && <span className="truncate text-faint">Next: {next.title} at {hms(next.a)}</span>}
           </div>
