@@ -62,13 +62,12 @@ export default function Settings({ state, toast }: { state: any; toast: (t: any)
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex-1 min-w-60"><div className="font-medium text-sm">Google account</div><div className="text-[12.5px] text-mute">{state?.google?.connected ? `Connected as ${state.google.email} (Calendar read + Gmail send)` : "Used for Google Calendar and sending recap emails."}</div></div>
             {state?.google?.connected ? <Button variant="outline" onClick={async () => { await api("/api/auth/google/disconnect", { body: {} }); location.reload(); }}>Disconnect</Button>
-              : <Button variant="primary" disabled={!s.googleClientId || dirty} onClick={() => { location.href = "/api/auth/google/start"; }}>Connect Google</Button>}
+              : <Button variant="primary" disabled={!s.googleClientId || dirty} onClick={() => { location.href = "/api/auth/google/start"; }}>Connect calendar</Button>}
           </div>
           {!state?.google?.connected && <div className="grid sm:grid-cols-2 gap-3">
             <Field label="OAuth client ID" hint="Google Cloud → Credentials → OAuth client (Desktop app). Save before connecting."><input className={inputCls} value={s.googleClientId} onChange={e => set("googleClientId", e.target.value)} placeholder="xxxx.apps.googleusercontent.com" /></Field>
             <Field label="OAuth client secret"><input className={inputCls} type="password" value={s.googleClientSecret} onChange={e => set("googleClientSecret", e.target.value)} /></Field>
           </div>}
-          <div className="text-[12px] text-faint">Microsoft Outlook calendar: planned for phase 2 (Microsoft Graph).</div>
         </div>
         <Field label="Auto-join"><Seg value={s.autoJoin} options={[["all", "All Meet calls"], ["hosted", "Only ones I host"], ["external", "Only with external guests"], ["off", "Off — remind only"]]} onChange={v => set("autoJoin", v)} /></Field>
         <div className="grid sm:grid-cols-2 gap-4">

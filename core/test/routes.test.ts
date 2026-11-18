@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { db } from "../src/db.ts";
 import { decryptSecret } from "../src/crypto.ts";
 import { handleGoogleRoute } from "../src/gcal-routes.ts";
-import { CAL_SCOPE } from "../src/gcal-api.ts";
+import { CAL_SCOPE, LIST_SCOPE } from "../src/gcal-api.ts";
 import { FakeGoogle, gEvent, makeUser, refreshConn, reply, resetDb, tick, waitFor } from "./helpers.ts";
 
 const g = new FakeGoogle().install();
@@ -92,7 +92,7 @@ describe("connect + callback", () => {
     const p = { iss: "https://accounts.google.com", aud: process.env.GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, sub: "g-123", email: "New.User@Example.com", email_verified: true, name: "New User", ...claims };
     return `x.${Buffer.from(JSON.stringify(p)).toString("base64url")}.y`;
   }
-  const tokens = (o: Record<string, unknown> = {}) => reply({ access_token: "at", refresh_token: "1//new-refresh", expires_in: 3600, scope: `openid email profile ${CAL_SCOPE}`, id_token: idToken(), ...o });
+  const tokens = (o: Record<string, unknown> = {}) => reply({ access_token: "at", refresh_token: "1//new-refresh", expires_in: 3600, scope: `openid email profile ${CAL_SCOPE} ${LIST_SCOPE}`, id_token: idToken(), ...o });
 
   async function startFlow() {
     const res = (await call("/api/google/connect"))!;
@@ -109,7 +109,7 @@ describe("connect + callback", () => {
       client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: "https://notes.test/api/google/callback", response_type: "code",
       access_type: "offline", prompt: "consent", include_granted_scopes: "true", state,
     });
-    expect(u.searchParams.get("scope")!.split(" ")).toEqual(["openid", "email", "profile", CAL_SCOPE]);
+    expect(u.searchParams.get("scope")!.split(" ")).toEqual(["openid", "email", "profile", CAL_SCOPE, LIST_SCOPE]);
     expect(state.length).toBeGreaterThanOrEqual(24);
     const setCookie = res.headers.getSetCookie().find(c => c.startsWith("wmt_oauth_state="))!;
     expect(setCookie).toMatch(/HttpOnly/); expect(setCookie).toMatch(/SameSite=Lax/); expect(setCookie).toMatch(/Secure/); expect(setCookie).toMatch(/Max-Age=600/);
@@ -171,7 +171,7 @@ describe("connect + callback", () => {
     const cb = (await call(`/api/google/callback?code=abc&state=${state}`, { headers: { cookie: `wmt_oauth_state=${state}; wmt_desktop=${nonce}` } }))!;
     expect(cb.status).toBe(200);
     expect(cb.headers.getSetCookie().some(c => c.startsWith("wmt_session=") && !/Max-Age=0/.test(c))).toBe(false);   // not signed in here
-    expect(await cb.text()).toContain("go back to Cadence");
+    expect(await cb.text()).toContain("go back to the Cadence window");
 
     expect(await (await call(`/api/google/desktop-claim?nonce=${"x".repeat(32)}`))!.json()).toEqual({ ok: false });   // wrong nonce
     const claim = (await call(`/api/google/desktop-claim?nonce=${nonce}`))!;

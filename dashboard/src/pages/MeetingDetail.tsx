@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Video, Lightbulb, GitCommitHorizontal, CheckCircle2, Maximize2, VolumeX, AudioLines, ChevronRight, Play, Pause, RotateCcw, RotateCw, Volume2, Bookmark, ListTree, CalendarDays, Laptop, Download, Sparkles, FileText, ListChecks, Mail, RefreshCw, Trash2, Square, Search, Languages, Cpu, Cloud, AlertTriangle, Send, Pencil, Check, Users, Clock, Bot } from "lucide-react";
 import { api, useData, useEvents, fmtWhen, fmtDur, clock, LANG, ENGINE } from "../api.ts";
-import { Toggle, Button, Card, StatusChip, Kbd, isLive, Pill, Progress, Avatar, speakerColor, Empty, cx, inputCls } from "../ui.tsx";
+import { Toggle, Button, Card, StatusChip, Kbd, isLive, Pill, Progress, Avatar, speakerColor, Empty, cx, inputCls, confirmDialog } from "../ui.tsx";
 import { Markdown } from "../md.tsx";
 
 type Tab = "transcript" | "summary" | "mom" | "actions" | "email";
@@ -142,7 +142,7 @@ function Toolbar({ m, toast }: { m: any; toast: (t: any) => void }) {
       {m.status === "failed" && <Button variant="outline" onClick={() => act("retry", {}, "Retrying…")}><RefreshCw className="size-4" />Retry</Button>}
       {!busy && m.transcript && <Button variant="outline" onClick={() => setMenu(menu === "redo" ? null : "redo")}><RefreshCw className="size-4" />Re-transcribe</Button>}
       {m.transcript && <Button variant="outline" onClick={() => setMenu(menu === "export" ? null : "export")}><Download className="size-4" />Export</Button>}
-      {!busy && <Button variant="ghost" className="bg-bad !text-white hover:bg-bad hover:brightness-110" onClick={async () => { if (confirmDelete()) { await api(`/api/meetings/${m.id}?files=1`, { method: "DELETE" }); location.hash = "/meetings"; } }} aria-label="Delete"><Trash2 className="size-4" /></Button>}
+      {!busy && <Button variant="ghost" className="bg-bad !text-white hover:bg-bad hover:brightness-110" onClick={async () => { if (await confirmDelete()) { await api(`/api/meetings/${m.id}?files=1`, { method: "DELETE" }); location.hash = "/meetings"; } }} aria-label="Delete"><Trash2 className="size-4" /></Button>}
       {menu === "export" && (
         <div className="absolute right-0 top-12 z-20 w-56 rounded-[10px] border border-line bg-panel p-1.5 shadow-2xl fade-in">
           {[["recording.mp4", "Video (MP4)", !!m.video_file], [m.audio_file, "Audio", !!m.audio_file], ["transcript.txt", "Transcript (TXT)", true], ["transcript.srt", "Captions (SRT)", true], ["transcript.vtt", "Captions (VTT)", true], ["transcript.json", "Transcript (JSON)", true]]
@@ -171,7 +171,7 @@ function Toolbar({ m, toast }: { m: any; toast: (t: any) => void }) {
     </div>
   );
 }
-const confirmDelete = () => window.confirm("Delete this meeting, its recording and notes from this computer?");
+const confirmDelete = () => confirmDialog({ title: "Delete this meeting?", text: "Its recording and notes are deleted from this computer. This can't be undone.", confirmLabel: "Delete", danger: true });
 
 function Pipeline({ m, progress }: { m: any; progress: any }) {
   const steps = [["joining", "Joining"], ["recording", "Recording"], ["finalizing", "Saving"], ["transcribing", "Transcribing"], ["summarizing", "Notes"], ["ready", "Ready"]];

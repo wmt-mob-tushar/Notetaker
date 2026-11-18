@@ -25,7 +25,6 @@ export default function LocalCalendar({ toast }: { toast: (t: any) => void }) {
           <p className="text-mute text-sm mt-1">{state?.google?.connected ? <>Synced from <b className="text-ink/80">{state.google.email}</b> every 2 minutes. Toggle which meetings the bot joins.</> : "Connect Google Calendar in Settings to enable auto-join and reminders."}</p>
         </div>
         <div className="flex gap-2">
-          <Pill>Outlook — coming in phase 2</Pill>
           <Button variant="outline" loading={syncing} onClick={async () => { setSyncing(true); try { await api("/api/calendar/sync", { body: {} }); reload(); } catch (e: any) { toast({ kind: "error", text: e.message }); } setSyncing(false); }}><RefreshCw className="size-4" />Sync now</Button>
         </div>
       </div>

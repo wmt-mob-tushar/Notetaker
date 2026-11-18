@@ -98,6 +98,28 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
     });
   }
 
+  if (p === "/api/pick-folder" && method === "POST") {   // native folder picker, so users choose a folder instead of typing a path
+    if (!loopback) return bad("Only from this computer", 403);
+    const b: any = await req.json().catch(() => ({}));
+    let start = typeof b.start === "string" ? b.start.trim() : "";
+    if (start.startsWith("~")) start = path.join(os.homedir(), start.slice(1));
+    if (!start || !fs.existsSync(start)) start = os.homedir();
+    const title = "Choose where to save recordings";
+    const cmds: string[][] =
+      process.platform === "win32" ? [["powershell", "-NoProfile", "-Command", `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='${title}'; $d.SelectedPath='${start.replace(/'/g, "''")}'; if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}`]]
+      : process.platform === "darwin" ? [["osascript", "-e", `POSIX path of (choose folder with prompt "${title}" default location POSIX file "${start}")`]]
+      : [["zenity", "--file-selection", "--directory", `--title=${title}`, `--filename=${start.replace(/\/?$/, "/")}`], ["kdialog", "--getexistingdirectory", start, "--title", title]];
+    for (const cmd of cmds) {
+      try {
+        const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "ignore" });
+        const out = (await new Response(proc.stdout).text()).trim();
+        await proc.exited;
+        return json(out ? { path: out } : { cancelled: true });
+      } catch { /* tool not installed: try the next one */ }
+    }
+    return bad("No folder picker is available on this computer (install zenity, or type the path in Settings)", 501);
+  }
+
   if (p === "/api/settings" && method === "PUT") {
     const body: any = await req.json();
     if (body.googleClientSecret === "••••") delete body.googleClientSecret;

@@ -1,7 +1,8 @@
 // Thin Google OAuth + Calendar REST client. All network goes through globalThis.fetch (mocked in tests).
 // Nothing here logs or returns tokens, codes or the client secret; error messages carry only Google's public error text.
 export const CAL_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly";
-export const SCOPES = ["openid", "email", "profile", CAL_SCOPE];
+export const LIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";   // only to list the user's calendars (names/colours), not their events
+export const SCOPES = ["openid", "email", "profile", CAL_SCOPE, LIST_SCOPE];
 
 const URLS = {
   auth: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -144,4 +145,11 @@ export async function stopChannel(token: string, id: string, resourceId: string)
     method: "POST", headers: { ...auth(token), "content-type": "application/json" }, body: JSON.stringify({ id, resourceId }),
   });
   if (!res.ok && res.status !== 404) await fail(res, "channels.stop");   // 404 = already expired
+}
+
+export type GCalendar = { id: string; summary?: string; summaryOverride?: string; primary?: boolean; accessRole?: string; backgroundColor?: string; selected?: boolean; deleted?: boolean };
+export async function listCalendars(token: string): Promise<GCalendar[]> {
+  const res = await request(`${URLS.cal}/users/me/calendarList?minAccessRole=reader&maxResults=100&fields=items(id,summary,summaryOverride,primary,accessRole,backgroundColor,deleted)`, { headers: auth(token) });
+  if (!res.ok) return fail(res, "calendarList.list");
+  return ((await res.json() as any).items || []) as GCalendar[];
 }

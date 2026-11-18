@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { Download, KeyRound, Loader2, Check, ArrowLeft, Mic, Speaker, Bot, Laptop, Hand, ShieldCheck, AudioLines, Cloud, GitBranch, CalendarDays, RefreshCw, Cpu, X, FolderOpen, Sparkles, Headphones } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, KeyRound, Loader2, Check, ArrowLeft, Mic, Speaker, Bot, Laptop, Hand, ShieldCheck, AudioLines, Cloud, GitBranch, CalendarDays, RefreshCw, Cpu, X, FolderOpen, Sparkles, Headphones, Volume2, CheckCircle2, MinusCircle } from "lucide-react";
 import { api, useData, useEvents, isDesktop, connectGoogle } from "../api.ts";
-import { Toggle, cx } from "../ui.tsx";
+import { Toggle, Select, confirmDialog, cx } from "../ui.tsx";
 
 const STEPS = [
   { t: "Welcome", s: "Get to know Cadence" },
@@ -43,7 +43,15 @@ export default function Onboarding() {
   useEffect(() => { setReached(r => Math.max(r, step)); }, [step]);
   const { data: state, reload: reloadState } = useData<any>("/api/state", ["capture"]);
   const { data: dev, reload: rescan } = useData<any>("/api/capture/devices", []);
-  const { data: gs } = useData<any>("/api/google/status", ["calendar"]);
+  const { data: gs, reload: reloadGs } = useData<any>("/api/google/status", ["calendar"]);
+  const [discBusy, setDiscBusy] = useState(false);
+  async function disconnectCal() {
+    if (!(await confirmDialog({ title: `Disconnect ${gs?.connection?.googleEmail || "this calendar"}?`, text: "Its synced meetings are removed from Cadence. You can connect another calendar afterwards.", confirmLabel: "Disconnect", danger: true }))) return;
+    setDiscBusy(true);
+    try { await api("/api/google/disconnect", { method: "POST", body: {} }); } catch {}
+    setDiscBusy(false); reloadGs(); reloadCals();
+  }
+  const syncedAgo = (t?: number | null) => { if (!t) return "not synced yet"; const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
   const [mic, setMic] = useState(saved.mic ?? (ls.get("wmt-mic") || ""));
   const [monitor, setMonitor] = useState(saved.monitor ?? (ls.get("wmt-monitor") || ""));
   const [lv, setLv] = useState<{ mic?: number; monitor?: number }>({});
@@ -54,6 +62,7 @@ export default function Onboarding() {
   const [confirm, setConfirm] = useState(saved.confirm ?? ls.get("wmt-skip-start-confirm") !== "1");
   const [saving, setSaving] = useState(false);
   const [saveDir, setSaveDir] = useState<string | null>(null);   // null = untouched (show what is configured)
+  const [keepDays, setKeepDays] = useState<number | null>(null);   // null = untouched (show what is configured)
   const [dirMsg, setDirMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const desktop = isDesktop();
   const { data: keys, reload: reloadKeys } = useData<{ groq: boolean; sarvam: boolean }>("/api/secrets/status", ["install"]);
@@ -93,6 +102,17 @@ export default function Onboarding() {
   const sysName = (monitor || (dev?.defaultSink ? `${dev.defaultSink}.monitor` : "")).replace(/\.monitor$/, "");
   const eng = state?.engines || {};
   const offline = !!(inst?.present?.["parakeet-v2"] || inst?.present?.["parakeet-v3"] || inst?.present?.whisper);
+  const { data: cals, error: calsErr, reload: reloadCals, setData: setCals } = useData<any>(gs?.connection?.status === "active" ? "/api/google/calendars" : null, ["calendar"]);
+  const [calBusy, setCalBusy] = useState(false);
+  async function toggleCal(id: string) {
+    if (!cals?.calendars || calBusy) return;
+    const ids = cals.calendars.filter((c: any) => (c.id === id ? !c.watched : c.watched)).map((c: any) => c.id);
+    if (!ids.length) return;   // keep at least one calendar
+    setCals({ calendars: cals.calendars.map((c: any) => c.id === id ? { ...c, watched: !c.watched } : c) });
+    setCalBusy(true);
+    try { setCals(await api("/api/google/calendars", { method: "PUT", body: { ids } })); } catch { reloadCals(); }
+    setCalBusy(false);
+  }
   const gConnected = gs?.connection?.status === "active";
 
   const patch = (b: any) => api("/api/settings", { method: "PUT", body: b });
@@ -118,10 +138,44 @@ export default function Onboarding() {
 
   const defaultDir = state?.disk?.dir ? `${state.disk.dir.replace(/^\/home\/[^/]+/, "~")}/meetings` : "~/WMT-Notetaker/meetings";
   const shownDir = saveDir ?? (state?.settings?.saveDir ? state.settings.saveDir.replace(/^\/home\/[^/]+/, "~") : defaultDir);
-  async function applyDir() {
-    if (saveDir === null) return;
-    try { await patch({ saveDir: saveDir.trim() === defaultDir ? "" : saveDir }); setDirMsg({ ok: true, text: "New recordings will be saved here" }); reloadState(); }
-    catch (e: any) { setDirMsg({ ok: false, text: e.message }); }
+  const prettyDev = (id: string) => {
+    const n = id.replace(/^(alsa|bluez)_(input|output)\./, "").replace(/\.monitor$/, "").replace(/\.(analog|iec958|mono|stereo|multichannel|hdmi).*$/, "");
+    if (/^pci-/.test(n)) return /hdmi/i.test(id) ? "Built-in HDMI audio" : "Built-in audio";
+    return n.replace(/^usb-/, "").replace(/[_-]\d{6,}[-_]\d+$/, "").replace(/[_-]+/g, " ").trim() || id;   // drop the serial number
+  };
+  const devKind = (id: string) => /bluez/.test(id) ? { icon: Headphones, sub: "Bluetooth" } : /usb/.test(id) ? { icon: Mic, sub: "USB" } : { icon: Laptop, sub: "Built-in" };
+  const devices = [
+    ...mics.map(id => ({ id, kind: "input", inUse: id === (mic || dev?.defaultSource) })),
+    ...(dev?.monitors || []).map((id: string) => ({ id, kind: "output", inUse: id === (monitor || `${dev?.defaultSink}.monitor`) })),
+  ].map(d => ({ ...d, ...devKind(d.id), name: prettyDev(d.id), sub: `${devKind(d.id).sub} · ${d.kind}` }));
+  const [ringing, setRinging] = useState(false);
+  function playTestSound() {   // a short two-note chime through the default output; the system-audio meter picks it up on its own
+    try {
+      const ctx = new AudioContext(); setRinging(true);
+      [[880, 0], [1175, 0.35]].forEach(([f, t]) => {
+        const o = ctx.createOscillator(), g = ctx.createGain(), at = ctx.currentTime + t;
+        o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35, at + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.6);
+        o.start(at); o.stop(at + 0.65);
+      });
+      setTimeout(() => { setRinging(false); ctx.close(); }, 1200);
+    } catch { setRinging(false); }
+  }
+  const keepShown = keepDays ?? state?.settings?.retentionDays ?? 0;
+  async function changeKeep(d: number) {
+    const prev = keepDays; setKeepDays(d);
+    try { await patch({ retentionDays: d }); } catch { setKeepDays(prev); }
+  }
+  async function pickDir() {
+    setDirMsg(null);
+    try {
+      const r = await api<{ path?: string; cancelled?: boolean }>("/api/pick-folder", { method: "POST", body: { start: shownDir } });
+      if (!r.path) return;   // dialog closed without a choice
+      setSaveDir(r.path);
+      await patch({ saveDir: r.path === defaultDir ? "" : r.path });
+      setDirMsg({ ok: true, text: "New recordings will be saved here" });
+      reloadState();
+    } catch (e: any) { setDirMsg({ ok: false, text: e.message }); }
   }
   async function saveKey(p: "groq" | "sarvam") {
     setKeyBusy(p); setKeyMsg(m => ({ ...m, [p]: undefined as any }));
@@ -144,9 +198,23 @@ export default function Onboarding() {
   const cloudKey = !!(keys?.groq || keys?.sarvam);
   const aiOk = mode === "local" ? offline : mode === "cloud" ? cloudKey : offline || cloudKey;
   const canContinue = step === 0 ? true : step === 1 ? micOk && sysLive : step === 2 ? aiOk : true;
-  const hint = step === 1 ? (sysLive ? "Both sources are working" : "Allow system audio to continue, or skip to record your mic only")
-    : step === 2 ? (aiOk ? "You can change this per meeting later" : mode === "local" ? "Download an offline model to use Local only" : mode === "cloud" ? "Add a Groq or Sarvam key to use Cloud" : "Add a cloud key or download an offline model")
-    : step === 3 ? "You can connect more calendars later in Integrations" : step === 4 ? "All of these live in Settings → Recording" : "";
+  const evPath = useMemo(() => { const t = Math.floor(Date.now() / 1000); return step === 5 && gConnected ? `/api/calendar/events?from=${t}&to=${t + 14 * 86400}` : null; }, [step, gConnected]);   // stable: a changing URL would refetch on every render
+  const { data: upcoming } = useData<any[]>(evPath, ["calendar"]);
+  const next1 = (upcoming || []).filter((e: any) => !e.declined && !e.all_day && e.meeting_url && e.end > Date.now()).sort((a: any, b: any) => a.start - b.start)[0];
+  const whenLabel = (t: number) => { const d = new Date(t), day = new Date(); const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    return d.toDateString() === day.toDateString() ? `Today at ${hm}` : d.toDateString() === new Date(day.getTime() + 86400e3).toDateString() ? `Tomorrow at ${hm}` : `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} at ${hm}`; };
+  const firstName = ((gs?.user?.name || "") as string).trim().split(/\s+/)[0];
+  const devName = (id: string, fallback: string) => id ? prettyDev(id) : fallback;
+  const watchedN = (cals?.calendars || []).filter((c: any) => c.watched).length;
+  const keepLabel = KEEP_OPTIONS.find(o => o[0] === keepShown)?.[1] || "";
+  const summary = [
+    { icon: Mic, label: "Microphone", value: micOk ? devName(mic || dev?.defaultSource || "", "System default") : "No microphone found", ok: micOk },
+    { icon: Speaker, label: "System audio", value: sysLive ? `Capturing · ${devName((monitor || `${dev?.defaultSink}.monitor`) as string, "System default")}` : "Not tested · mic only", ok: sysLive },
+    { icon: Cpu, label: "Local AI", value: offline ? "Offline models installed" : "No offline models", ok: offline },
+    { icon: Cloud, label: "Cloud AI", value: cloudKey ? `${[keys?.groq && "Groq", keys?.sarvam && "Sarvam"].filter(Boolean).join(" + ")} key added` : "Skipped · add later in Settings", ok: cloudKey },
+    { icon: CalendarDays, label: "Calendar", value: gConnected ? `Google · ${watchedN || 1} calendar${(watchedN || 1) === 1 ? "" : "s"} watched` : "Not connected · add it later in Calendar", ok: gConnected },
+    { icon: Bot, label: "Recording", value: `${method === "bot" ? "Cloud bot" : method === "desktop" ? "Desktop recorder" : "Ask every time"} · FLAC · keep ${keepLabel.toLowerCase().replace("until i delete them", "until I delete")}`, ok: true },
+  ];
 
   return (
     <div className="h-full flex bg-bg text-ink">
@@ -190,7 +258,30 @@ export default function Onboarding() {
                       <option value="">{dev?.defaultSink ? `System default · ${dev.defaultSink}` : "System default output"}</option>{(dev?.monitors || []).map((m: string) => <option key={m} value={m}>{m.replace(/\.monitor$/, "")}</option>)}
                     </select>
                     <div><div className="mb-1.5 flex justify-between text-[12px] text-mute"><span>Input level</span><span className="font-mono">{lv.monitor !== undefined && lv.monitor > -80 ? `${Math.round(lv.monitor)} dBFS` : "—"}</span></div><Level db={lv.monitor} color="var(--blue)" /></div>
-                    {!sysLive && <p className="text-[12.5px] text-warn">Play any sound or video on this computer to test it.</p>}
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button type="button" onClick={playTestSound} disabled={ringing}
+                        className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-line-subtle bg-panel-2 px-3 text-[13px] transition hover:border-brand/60 disabled:cursor-default disabled:opacity-70">
+                        <Volume2 className={cx("size-4", ringing ? "text-brand" : "text-mute")} />{ringing ? "Playing…" : "Play test sound"}
+                      </button>
+                      {sysLive ? <span className="inline-flex items-center gap-1.5 text-[13px] text-ok"><Check className="size-4" />Detected automatically</span>
+                        : <span className="text-[12.5px] text-mute">Press the button — Cadence listens and detects it by itself.</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-8">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-[14px] font-semibold">Detected devices</h3>
+                    <button type="button" onClick={() => rescan()} className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-mute transition hover:text-white"><RefreshCw className="size-3.5" />Rescan</button>
+                  </div>
+                  <div className="divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
+                    {devices.length === 0 && <div className="px-4 py-4 text-[13px] text-mute">No audio devices found. Plug one in, then press Rescan.</div>}
+                    {devices.map(d => (
+                      <div key={d.id} className="flex items-center gap-3 px-4 py-3">
+                        <d.icon className="size-5 shrink-0 text-mute" />
+                        <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-medium">{d.name}</div><div className="truncate text-[12px] text-mute">{d.sub}</div></div>
+                        <span className={cx("inline-flex items-center gap-1.5 text-[13px]", d.inUse ? "text-ok" : "text-mute")}><span className={cx("size-1.5 rounded-full", d.inUse ? "bg-ok" : "bg-faint")} />{d.inUse ? "In use" : "Available"}</span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </Page>
@@ -264,17 +355,48 @@ export default function Onboarding() {
             )}
             {step === 3 && (
               <Page eyebrow="Step 4 of 6" title="Connect your calendar" text="Cadence uses your calendar to know when meetings start and, if you allow it, to send the bot automatically.">
-                <div className="grid gap-4 md:grid-cols-2 items-start">
+                <div className="grid gap-4 items-start">
                   <div className="rounded-xl border border-line-subtle bg-panel p-5">
                     <div className="flex items-center gap-3"><span className="size-10 rounded-lg bg-info/12 text-info grid place-items-center"><CalendarDays className="size-5" /></span><div className="min-w-0 flex-1"><div className="text-[15px] font-semibold">Google Calendar</div><div className="truncate text-[12.5px] text-mute">{gConnected ? gs.connection.googleEmail : gs?.configured === false ? "Google sign-in isn't configured on this server" : "Not connected"}</div></div>
-                      {gConnected ? <Badge tone="ok">Connected</Badge> : <button disabled={gs?.configured === false} onClick={connectGoogle} className="h-9 rounded-lg bg-brand px-4 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer">Connect</button>}</div>
+                      {gConnected ? <div className="flex items-center gap-3"><Badge tone="ok">Connected</Badge></div> : <button disabled={gs?.configured === false} onClick={connectGoogle} className="h-9 rounded-lg bg-brand px-4 text-[13px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer">Connect calendar</button>}</div>
                     <div className="mt-5 grid grid-cols-2 gap-4 text-[13px]">
                       <div><div className="mb-2 text-faint">Reads</div>{["Event times & titles", "Meeting links", "Attendee emails"].map(x => <div key={x} className="flex items-center gap-2 py-1"><Check className="size-3.5 text-ok" />{x}</div>)}</div>
                       <div><div className="mb-2 text-faint">Never</div>{["Edits or deletes events", "Reads event attachments"].map(x => <div key={x} className="flex items-center gap-2 py-1 text-mute"><X className="size-3.5" />{x}</div>)}</div>
                     </div>
+                    {gConnected && (
+                      <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-line-subtle pt-4 text-[12.5px] text-mute">
+                        <span className="flex-1 min-w-0">Last synced {syncedAgo(gs?.connection?.lastSyncedAt)}{gs?.connection?.realtime ? " · live updates on" : ""}</span>
+                        <button type="button" onClick={disconnectCal} disabled={discBusy} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 text-[13px] text-bad transition hover:bg-bad/10 disabled:opacity-60">{discBusy ? <Loader2 className="size-4 animate-spin" /> : <X className="size-4" />}Disconnect calendar</button>
+                      </div>
+                    )}
                   </div>
-                  <div className="rounded-xl border border-line-subtle bg-panel p-5 opacity-60"><div className="flex items-center gap-3"><span className="size-10 rounded-lg bg-panel-2 text-mute grid place-items-center"><CalendarDays className="size-5" /></span><div className="flex-1"><div className="text-[15px] font-semibold">Outlook Calendar</div><div className="text-[12.5px] text-mute">Not supported yet</div></div></div></div>
                 </div>
+                {gConnected && (
+                  <div className="mt-8">
+                    <h3 className="mb-3 text-[14px] font-semibold">Watch these calendars</h3>
+                    {calsErr ? (
+                      <div className="flex items-center gap-3 rounded-xl border border-line-subtle bg-panel px-5 py-4 text-[13px] text-mute">
+                        <span className="flex-1">{calsErr}</span>
+                        <button onClick={reloadCals} className="h-9 cursor-pointer rounded-lg border border-line px-4 text-[13px] hover:bg-panel-2">Retry</button>
+                      </div>
+                    ) : !cals ? <div className="flex items-center gap-2 rounded-xl border border-line-subtle bg-panel px-5 py-4 text-[13px] text-mute"><Loader2 className="size-4 animate-spin" />Loading your calendars…</div>
+                    : (
+                      <div className="divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
+                        {cals.calendars.map((c: any) => (
+                          <button key={c.id} type="button" role="checkbox" aria-checked={c.watched} onClick={() => toggleCal(c.id)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition hover:bg-panel-2/60">
+                            <span className={cx("grid size-5 shrink-0 place-items-center rounded-md border", c.watched ? "border-transparent text-white" : "border-line bg-transparent")} style={c.watched ? { background: c.color || "var(--accent)" } : undefined}>{c.watched && <Check className="size-3.5" />}</span>
+                            <span className="min-w-0 flex-1"><span className={cx("block truncate text-[14px] font-medium", !c.watched && "text-mute")}>{c.name}</span>
+                              <span className="block truncate text-[12px] text-mute">{c.primary ? "Primary" : c.role === "owner" ? "Yours" : c.role === "reader" || c.role === "freeBusyReader" ? "Read-only" : "Shared"}{c.eventsThisWeek != null ? ` · ${c.eventsThisWeek} event${c.eventsThisWeek === 1 ? "" : "s"} this week` : ""}</span></span>
+                          </button>
+                        ))}
+                        {cals.canListMore === false && (
+                          <div className="flex items-center gap-3 px-4 py-3 text-[12.5px] text-mute"><span className="flex-1">Want to watch other calendars too? Allow Cadence to see your calendar list.</span>
+                            <button onClick={connectGoogle} className="h-8 cursor-pointer rounded-lg border border-line px-3 text-[12.5px] text-white hover:bg-panel-2">Allow</button></div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="mt-6 flex items-center gap-4 rounded-xl border border-line-subtle bg-panel px-5 py-4">
                   <div className="flex-1"><div className="text-[15px] font-semibold">Automatically detect meetings</div><div className="text-[13px] text-mute">Events with a Google Meet link are picked up, and the bot joins 4 minutes before they start.</div></div>
                   <Toggle checked={auto} onChange={setAuto} label="Automatically detect meetings" />
@@ -294,38 +416,55 @@ export default function Onboarding() {
                   <Row title="Require confirmation before recording starts"><Toggle checked={confirm} onChange={setConfirm} label="Confirm before recording" /></Row>
                   <Row title="Audio format"><div className="inline-flex rounded-lg bg-panel-2 p-0.5 font-mono text-[12px]">{["WAV", "FLAC", "M4A", "MP3"].map(f => <span key={f} title={f === "FLAC" ? "" : "Only FLAC for now"} className={cx("rounded-md px-3 py-1.5", f === "FLAC" ? "bg-panel-3 text-ink" : "text-faint")}>{f}</span>)}</div></Row>
                   <Row title="Save recordings to" sub={dirMsg ? <span className={dirMsg.ok ? "text-ok" : "text-bad"}>{dirMsg.text}</span> : undefined}>
-                    <input value={shownDir} onChange={e => { setSaveDir(e.target.value); setDirMsg(null); }} onBlur={applyDir} onKeyDown={e => e.key === "Enter" && (e.target as HTMLInputElement).blur()} spellCheck={false} aria-label="Save recordings to"
-                      className={cx("h-9 w-[300px] max-w-full rounded-lg border bg-panel-2 px-3 font-mono text-[13px] outline-none focus:border-brand/60", dirMsg && !dirMsg.ok ? "border-bad/60" : "border-line-subtle")} />
+                    <button type="button" onClick={pickDir} title="Choose a folder" aria-label={`Save recordings to ${shownDir}. Choose a folder`}
+                      className={cx("flex h-9 w-[300px] max-w-full cursor-pointer items-center gap-2 rounded-lg border bg-panel-2 px-3 text-left font-mono text-[13px] outline-none transition hover:border-brand/60 focus-visible:border-brand/60", dirMsg && !dirMsg.ok ? "border-bad/60" : "border-line-subtle")}>
+                      <FolderOpen size={15} className="shrink-0 text-muted" />
+                      <span className="min-w-0 flex-1 truncate">{shownDir}</span>
+                      <span className="shrink-0 font-sans text-[12px] text-brand">Change</span>
+                    </button>
+                  </Row>
+                  <Row title="Keep recordings for" sub="Transcripts and notes are kept until you delete them.">
+                    <Select value={keepShown} options={KEEP_OPTIONS} onChange={changeKeep} label="Keep recordings for" className="w-[200px] max-w-full" />
                   </Row>
                 </div>
               </Page>
             )}
             {step === 5 && (
-              <Page eyebrow="Step 6 of 6" title="You're all set" text="Here is what Cadence is ready to do. Everything can be changed later in Settings.">
-                <div className="divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
-                  {[
-                    ["Audio", `${micOk ? "Microphone detected" : "No microphone"}${sysLive ? " · system audio capturing" : " · system audio not tested"}`, micOk],
-                    ["AI", `${mode === "local" ? "Local only" : mode === "cloud" ? "Cloud" : "Hybrid"} · ${offline ? "offline models installed" : "offline models missing"}`, mode !== "local" || offline],
-                    ["Calendar", gConnected ? `Connected as ${gs.connection.googleEmail}` : "Not connected yet (you can do it from Calendar)", gConnected],
-                    ["Recording", `${method === "bot" ? "Cloud bot" : method === "desktop" ? "Desktop recorder" : "Ask every time"} · FLAC${confirm ? " · confirms before recording" : ""}`, true],
-                  ].map(([k, v, ok]: any) => <div key={k} className="flex items-center gap-4 px-5 py-4"><span className={cx("size-6 rounded-full grid place-items-center", ok ? "bg-ok/15 text-ok" : "bg-warn/15 text-warn")}>{ok ? <Check className="size-3.5" /> : "!"}</span><span className="w-24 text-[13px] text-mute">{k}</span><span className="flex-1 text-[14px]">{v}</span></div>)}
+              <div className="fade-in">
+                <span className="grid size-[88px] place-items-center rounded-full border border-ok/40 bg-ok/10 text-ok"><Check className="size-10" strokeWidth={2.2} /></span>
+                <div className="mt-8 font-mono text-[12px] uppercase tracking-[.18em] text-brand-2">Step 6 of 6</div>
+                <h1 className="mt-4 text-[36px] font-semibold leading-tight tracking-[-0.02em]">You're all set{firstName ? `, ${firstName}` : ""}</h1>
+                <p className="mt-3 text-[15px] text-mute">Here's what Cadence will do from now on.</p>
+                <div className="mt-8 divide-y divide-line-subtle rounded-xl border border-line-subtle bg-panel">
+                  {summary.map(r => (
+                    <div key={r.label} className="flex items-center gap-4 px-5 py-4">
+                      <r.icon className="size-[18px] shrink-0 text-mute" />
+                      <span className="w-36 shrink-0 text-[15px] font-medium">{r.label}</span>
+                      <span className="min-w-0 flex-1 truncate text-[14px] text-mute">{r.value}</span>
+                      {r.ok ? <CheckCircle2 className="size-5 shrink-0 text-ok" /> : <MinusCircle className="size-5 shrink-0 text-faint" />}
+                    </div>
+                  ))}
                 </div>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <button onClick={() => finish("/")} className="h-11 rounded-lg bg-brand px-6 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer">Open your workspace</button>
-                  <button onClick={() => finish("/record")} className="h-11 inline-flex items-center gap-2 rounded-lg border border-line px-5 text-[14px] hover:bg-panel-2 cursor-pointer"><Mic className="size-4" />Try a test recording</button>
-                </div>
-              </Page>
+                {next1 && (
+                  <div className="mt-6 flex items-center gap-4 rounded-xl border border-brand/40 bg-brand/10 px-5 py-4">
+                    <Bot className="size-[18px] shrink-0 text-brand-2" />
+                    <div className="min-w-0"><div className="truncate text-[15px] font-medium">First up: {next1.title || "Untitled meeting"}</div>
+                      <div className="truncate text-[13.5px] text-mute">{whenLabel(next1.start)}{next1.platform === "google_meet" ? " on Google Meet" : ""}{next1.bot_enabled ? " · the bot will join automatically" : ""}</div></div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
 
-        {step < 5 && (
+        {(
           <footer className="flex items-center gap-4 border-t border-line-subtle px-6 md:px-10 py-4">
             {step > 0 ? <button onClick={() => setStep(s => s - 1)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-line px-4 text-[14px] hover:bg-panel-2 cursor-pointer"><ArrowLeft className="size-4" />Back</button> : <span />}
             <span className="flex-1" />
-            <span className="hidden sm:block text-[13px] text-mute">{step === 0 ? "Setup takes about 3 minutes" : hint}</span>
-            {step > 0 && <button onClick={() => setStep(s => s + 1)} className="h-10 px-3 text-[14px] text-mute hover:text-ink cursor-pointer">Skip for now</button>}
-            <button onClick={next} disabled={!canContinue || saving} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 disabled:pointer-events-none cursor-pointer">{step === 0 ? "Start setup" : "Continue"}</button>
+            {step > 0 && step < 5 && <button onClick={() => setStep(s => s + 1)} className="h-10 px-3 text-[14px] text-mute hover:text-ink cursor-pointer">Skip for now</button>}
+            {step === 5
+              ? <button onClick={() => finish("/")} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer">Go to workspace</button>
+              : <button onClick={next} disabled={!canContinue || saving} className="h-10 rounded-lg bg-brand px-5 text-[14px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40 disabled:pointer-events-none cursor-pointer">{step === 0 ? "Start setup" : "Continue"}</button>}
           </footer>
         )}
       </section>
@@ -343,6 +482,7 @@ function Page({ eyebrow, title, text, children }: { eyebrow: string; title: stri
     </div>
   );
 }
+const KEEP_OPTIONS: [number, string][] = [[30, "30 days"], [90, "90 days"], [120, "120 days"], [180, "6 months"], [365, "12 months"], [0, "Until I delete them"]];
 const Row = ({ title, sub, children }: { title: string; sub?: any; children: any }) => (
   <div className="flex items-center gap-4 px-5 py-4"><div className="min-w-0 flex-1"><div className="text-[14.5px] font-medium">{title}</div>{sub && <div className="text-[12.5px] text-mute">{sub}</div>}</div>{children}</div>
 );

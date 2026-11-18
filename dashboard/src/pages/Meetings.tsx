@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, Bot, Laptop, Mic, Upload, Video, Plus, X, Check, Trash2, RefreshCw, Sparkles, AlertTriangle, Circle, Loader2, ChevronDown, MoreHorizontal, ArrowDownUp, ExternalLink } from "lucide-react";
 import { api, useData, fmtDur, LANG } from "../api.ts";
-import { Button, Avatars, Empty, cx } from "../ui.tsx";
+import { Button, Avatars, Empty, confirmDialog, cx } from "../ui.tsx";
 
 const SRC: Record<string, { icon: any; label: string; sub: string }> = {
   bot: { icon: Bot, label: "Cloud bot", sub: "Google Meet" },
@@ -95,7 +95,8 @@ export default function Meetings({ toast }: { toast?: (t: any) => void }) {
   const say = (kind: string, text: string) => toast?.({ kind, text });
 
   async function del(ids: string[]) {
-    if (!ids.length || !window.confirm(`Delete ${ids.length} meeting${ids.length > 1 ? "s" : ""}, their recordings and notes from this computer?`)) return;
+    if (!ids.length) return;
+    if (!(await confirmDialog({ title: `Delete ${ids.length} meeting${ids.length > 1 ? "s" : ""}?`, text: "Their recordings and notes are deleted from this computer. This can't be undone.", confirmLabel: "Delete", danger: true }))) return;
     setBusy(true);
     try { for (const id of ids) await api(`/api/meetings/${id}?files=1`, { method: "DELETE" }); setSel(new Set()); say("success", `Deleted ${ids.length} meeting${ids.length > 1 ? "s" : ""}`); reload(); }
     catch (e: any) { say("error", e.message); }

@@ -5,8 +5,8 @@ import { log } from "./events.ts";
 import {
   SESSION_COOKIE, clearCookie, createSession, currentUser, destroySession, parseCookies, safeEqual, setCookie, upsertUser, type User,
 } from "./auth.ts";
-import { CAL_SCOPE, consentUrl, exchangeCode, googleEnv, idTokenClaims, oauthConfigured } from "./gcal-api.ts";
-import { connectionForUser, disconnectUser, queueSync, saveConnection, syncConnection, getConnection } from "./gcal-sync.ts";
+import { CAL_SCOPE, LIST_SCOPE, consentUrl, exchangeCode, googleEnv, idTokenClaims, oauthConfigured } from "./gcal-api.ts";
+import { connectionForUser, connectionsForUser, disconnectUser, listWatchableCalendars, setWatchedCalendars, queueSync, saveConnection, syncConnection, getConnection } from "./gcal-sync.ts";
 import { rateLimit } from "./ratelimit.ts";
 import { findActiveBotMeeting, shouldAutoJoin } from "./autojoin.ts";
 
@@ -34,11 +34,46 @@ function sameOrigin(req: Request, url: URL) {
   return !o || o === url.origin || o === appOrigin();
 }
 
-function page(title: string, body: string, status = 200, headers: Record<string, string | string[]> = {}) {
+const CHECK = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+const WARN = `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5M12 16.5v.01"/><path d="M10.3 3.9L2.4 17.5A2 2 0 004.1 20.5h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>`;
+
+/** A small branded result page for the Google sign-in redirect (shown in the user's browser). `body` must already be HTML-escaped. */
+function page(title: string, body: string, status = 200, headers: Record<string, string | string[]> = {}, tone: "ok" | "error" = status >= 400 ? "error" : "ok") {
   const h = new Headers({ "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
   for (const [k, v] of Object.entries(headers)) for (const x of [v].flat()) h.append(k, x);
-  return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<body style="font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;line-height:1.5"><h2>${esc(title)}</h2>${body}</body>`, { status, headers: h });
+  const ok = tone === "ok";
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Cadence</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark light;--bg:#0B0D12;--panel:#161A23;--line:#292E3A;--ink:#F5F6FA;--mute:#9299AA;--accent:#8275FF;--accent-hover:#9488FF;--good:#34D399;--bad:#F87171}
+@media (prefers-color-scheme:light){:root{--bg:#F7F7F9;--panel:#FFFFFF;--line:#E2E4EA;--ink:#14161C;--mute:#5B6273;--accent:#6B5CF6;--accent-hover:#5B4CE8;--good:#059669;--bad:#DC2626}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:100%;max-width:440px;text-align:center}
+.brand{display:inline-flex;align-items:center;gap:10px;margin-bottom:28px;font-weight:600;font-size:18px;letter-spacing:-.01em}
+.brand img{width:34px;height:34px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:36px 32px 32px;box-shadow:0 20px 50px -20px rgba(0,0,0,.5)}
+.icon{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 20px;border-radius:50%;color:var(--tone);background:color-mix(in srgb,var(--tone) 14%,transparent)}
+h1{margin:0 0 10px;font-size:22px;letter-spacing:-.01em}
+p{margin:0 0 8px;color:var(--mute)}
+b{color:var(--ink);font-weight:600;word-break:break-all}
+.actions{margin-top:24px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+a.btn,button.btn{display:inline-flex;align-items:center;justify-content:center;height:42px;padding:0 20px;border:0;border-radius:10px;background:var(--accent);color:#fff;font:600 14px system-ui,sans-serif;text-decoration:none;cursor:pointer;transition:background .15s}
+a.btn:hover,button.btn:hover{background:var(--accent-hover)}
+.hint{margin-top:18px;font-size:12.5px;color:var(--mute)}
+</style>
+<body><main>
+<div class="brand"><img src="/logo.svg" alt="" width="34" height="34">Cadence</div>
+<div class="card" style="--tone:var(${ok ? "--good" : "--bad"})">
+<div class="icon" aria-hidden="true">${ok ? CHECK : WARN}</div>
+<h1>${esc(title)}</h1>
+${body}
+</div>
+</main>
+<script>
+// Back must not return to the finished Google sign-in: park an extra history entry and send Back to the dashboard instead.
+try { history.pushState({ done: 1 }, "", location.href); addEventListener("popstate", () => location.replace("/")); } catch {}
+</script></html>`, { status, headers: h });
 }
 const redirect = (to: string, headers: Record<string, string | string[]> = {}) => {
   const h = new Headers({ location: to, "cache-control": "no-store" });
@@ -132,7 +167,7 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
     const clear = [clearCookie(STATE_COOKIE, secure(), "/api/google"), clearCookie(DESKTOP_COOKIE, secure(), "/api/google")];
     const landing = () => (getSettings().onboarded ? "/#/calendar" : "/#/onboarding");   // mid-setup: return to the setup guide, not the calendar page
     const back = (q: string) => redirect(`${appOrigin()}${landing()}?google=${q}`, { "set-cookie": clear });
-    const failPage = (title: string, msg: string, status = 400) => page(title, `<p>${esc(msg)}</p><p><a href="/api/google/connect">Reconnect Google Calendar</a></p>`, status, { "set-cookie": clear });
+    const failPage = (title: string, msg: string, status = 400) => page(title, `<p>${esc(msg)}</p><div class="actions"><a class="btn" href="/api/google/connect">Try again</a></div>`, status, { "set-cookie": clear }, "error");
 
     if (url.searchParams.get("error")) return back(url.searchParams.get("error") === "access_denied" ? "denied" : "error");
     const state = url.searchParams.get("state") || "", cookieState = parseCookies(req.headers.get("cookie"))[STATE_COOKIE] || "";
@@ -142,7 +177,9 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
 
     try {
       const t = await exchangeCode(code);
-      if (!(t.scope || "").split(" ").includes(CAL_SCOPE)) return failPage("Calendar access not granted", "Calendar permission wasn't granted. Reconnect and keep the calendar checkbox ticked.");
+      { const granted = (t.scope || "").split(" ");   // Google lets people untick individual boxes: every permission the app needs must be granted in this one sign-in
+        if (![CAL_SCOPE, LIST_SCOPE].every(x => granted.includes(x))) return failPage("Calendar access not fully granted", "Cadence needs all the calendar permissions to read your events and list your calendars. Reconnect and keep every checkbox ticked.");
+      }
       if (!t.refresh_token) return failPage("Reconnect needed", "Google didn't return a refresh token, so we can't keep your calendar in sync. Remove WMT Notetaker at myaccount.google.com/permissions, then reconnect.");
       const c = idTokenClaims(t.id_token);
       if (!c.emailVerified) return failPage("Email not verified", "Your Google account's email address isn't verified.", 403);
@@ -154,7 +191,7 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
       const nonce = parseCookies(req.headers.get("cookie"))[DESKTOP_COOKIE] || "";
       if (NONCE_RE.test(nonce)) {   // started from the desktop app: hand the session to it instead of signing this browser in
         purgeClaims(); desktopClaims.set(nonce, { token: s.token, maxAgeSec: s.maxAgeSec, exp: Date.now() + 10 * 60_000 });
-        return page("Connected", `<p>Google Calendar is connected as <b>${esc(c.email)}</b>.</p><p>You can close this tab and go back to Cadence.</p>`, 200, { "set-cookie": clear });
+        return page("Calendar connected", `<p>Google Calendar is connected as <b>${esc(c.email)}</b>.</p><div class="actions"><button class="btn" type="button" onclick="window.close()">Close this tab</button></div><p class="hint">Then go back to the Cadence window. It updates by itself.</p>`, 200, { "set-cookie": clear }, "ok");
       }
       return redirect(`${appOrigin()}${landing()}?google=connected`, { "set-cookie": [...clear, setCookie(SESSION_COOKIE, s.token, { maxAge: s.maxAgeSec, secure: secure() })] });
     } catch (e) {
@@ -178,6 +215,13 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
         calendarId: conn.calendar_id, realtime: !!conn.channel_id && (conn.channel_expiration ?? Infinity) > Date.now(), channelExpiresAt: conn.channel_expiration,
       },
     });
+  }
+
+  if (p === "/api/google/calendars" && method === "GET") {
+    if (!user) return err("Sign in first", 401);
+    if (!connectionForUser(user.id)) return err("Google Calendar isn't connected", 409);
+    try { return json(await listWatchableCalendars(user.id)); }
+    catch { return err("Couldn't load your calendars. Try again.", 502); }
   }
 
   if (p === "/api/calendar/events" && method === "GET") return user ? listEventsFor(user, url) : err("Sign in to view your calendar", 401);
@@ -221,9 +265,18 @@ export async function handleGoogleRoute(req: Request, url: URL, ip = "unknown"):
     const conn = connectionForUser(user.id);
     if (!conn) return err("Google Calendar isn't connected", 409);
     if (conn.status !== "active") return err("Your Google connection needs to be reconnected", 409);
-    const r = await syncConnection(conn.id);
+    const rs = await Promise.all(connectionsForUser(user.id).map(c => syncConnection(c.id)));
+    const r = rs.find(x => !x.ok) || rs[0];
     const fresh = getConnection(conn.id);
     return json({ ok: r.ok, mode: r.mode, error: r.error, lastSyncedAt: fresh?.last_synced_at ?? null, status: fresh?.status ?? "disconnected" }, r.ok ? 200 : 502);
+  }
+
+  if (p === "/api/google/calendars" && method === "PUT") {
+    if (!user) return err("Sign in first", 401);
+    const body: any = await req.json().catch(() => null);
+    if (!Array.isArray(body?.ids) || body.ids.length > 50 || !body.ids.every((x: unknown) => typeof x === "string")) return err("`ids` must be a list of calendar ids");
+    try { await setWatchedCalendars(user.id, body.ids); return json(await listWatchableCalendars(user.id)); }
+    catch (e) { return err(String((e as Error).message || e).slice(0, 160)); }
   }
 
   if (p === "/api/google/disconnect" && method === "POST") {

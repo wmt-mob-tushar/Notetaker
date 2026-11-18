@@ -1,5 +1,5 @@
-import type { ReactNode, ButtonHTMLAttributes } from "react";
-import { Loader2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { Check, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(" ");
 
@@ -121,5 +121,88 @@ export function Avatars({ people, max = 3 }: { people: any[]; max?: number }) {
       {names.slice(0, max).map((n, i) => <span key={i} title={n} className="-ml-1.5 first:ml-0 size-5 rounded-full grid place-items-center text-[8px] font-semibold text-white ring-2 ring-bg" style={{ background: AV[(n.length + i) % AV.length] }}>{ini(n)}</span>)}
       {names.length > max && <span className="-ml-1.5 h-5 rounded-full bg-panel-3 px-1.5 grid place-items-center text-[9px] text-mute ring-2 ring-bg">+{names.length - max}</span>}
     </span>
+  );
+}
+
+/** Dark-themed dropdown (the native <select> list ignores the app theme). Closes on outside click, Escape and Tab; arrow keys move, Enter picks. */
+export function Select<T extends string | number>({ value, options, onChange, label, className }:
+  { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const cur = options.findIndex(o => o[0] === value);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const toggle = () => { setHi(Math.max(0, cur)); setOpen(o => !o); };
+  const pick = (v: T) => { setOpen(false); if (v !== value) onChange(v); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" || e.key === "Tab") return setOpen(false);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!open) return toggle(); setHi(h => (h + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open ? pick(options[hi][0]) : toggle(); }
+  };
+  return (
+    <div ref={root} className={cx("relative", className)}>
+      <button type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-label={label} onClick={toggle} onKeyDown={onKey}
+        className={cx("flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border bg-panel-2 px-3 text-left text-[13px] outline-none transition hover:border-brand/60 focus-visible:border-brand/60", open ? "border-brand/60" : "border-line-subtle")}>
+        <span className="truncate">{options[cur]?.[1] ?? ""}</span>
+        <ChevronDown className={cx("size-4 shrink-0 text-mute transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <ul role="listbox" aria-label={label} className="absolute right-0 z-30 mt-1.5 max-h-64 w-full min-w-[180px] overflow-auto rounded-lg border border-line bg-panel p-1 shadow-xl shadow-black/40">
+          {options.map(([v, text], i) => (
+            <li key={String(v)} role="option" aria-selected={v === value} onMouseEnter={() => setHi(i)} onMouseDown={e => e.preventDefault()} onClick={() => pick(v)}
+              className={cx("flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-[13px]", i === hi ? "bg-brand/12 text-white" : "text-mute", v === value && "text-white")}>
+              <span>{text}</span>{v === value && <Check className="size-4 text-brand" />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ---- in-app confirm dialog (replaces the system confirm() popup) ---------------------------------
+type ConfirmOpts = { title: string; text?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean };
+let openConfirm: ((o: ConfirmOpts, done: (ok: boolean) => void) => void) | null = null;
+
+/** `if (!(await confirmDialog({ title: "Delete?", danger: true }))) return;`  Needs <ConfirmHost /> mounted once. */
+export function confirmDialog(o: ConfirmOpts): Promise<boolean> {
+  return new Promise(res => { if (openConfirm) openConfirm(o, res); else res(window.confirm(o.title + (o.text ? `\n${o.text}` : ""))); });
+}
+
+export function ConfirmHost() {
+  const [st, setSt] = useState<{ o: ConfirmOpts; done: (ok: boolean) => void } | null>(null);
+  const okRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => { openConfirm = (o, done) => setSt(cur => { cur?.done(false); return { o, done }; }); return () => { openConfirm = null; }; }, []);
+  useEffect(() => {
+    if (!st) return;
+    okRef.current?.focus();
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") close(false); };
+    addEventListener("keydown", k);
+    return () => removeEventListener("keydown", k);
+  }, [st]);
+  const close = (ok: boolean) => { st?.done(ok); setSt(null); };
+  if (!st) return null;
+  const { o } = st;
+  return (
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/60 p-4 backdrop-blur-[2px]" onMouseDown={e => { if (e.target === e.currentTarget) close(false); }}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="cf-title" className="w-full max-w-[420px] rounded-2xl border border-line bg-panel p-6 shadow-2xl shadow-black/50">
+        <div className="flex gap-4">
+          <span className={cx("grid size-10 shrink-0 place-items-center rounded-full", o.danger ? "bg-bad/12 text-bad" : "bg-brand/12 text-brand")}><TriangleAlert className="size-5" /></span>
+          <div className="min-w-0">
+            <h2 id="cf-title" className="text-[16px] font-semibold">{o.title}</h2>
+            {o.text && <p className="mt-1.5 text-[13.5px] leading-relaxed text-mute">{o.text}</p>}
+          </div>
+        </div>
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" onClick={() => close(false)} className="h-10 cursor-pointer rounded-lg border border-line px-4 text-[14px] transition hover:bg-panel-2">{o.cancelLabel || "Cancel"}</button>
+          <button ref={okRef} type="button" onClick={() => close(true)} className={cx("h-10 cursor-pointer rounded-lg px-4 text-[14px] font-medium text-white transition hover:brightness-110", o.danger ? "bg-bad" : "bg-brand")}>{o.confirmLabel || "Confirm"}</button>
+        </div>
+      </div>
+    </div>
   );
 }

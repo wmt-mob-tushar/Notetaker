@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { RefreshCw, CalendarDays, Video, Users, ExternalLink, Unplug, Radio, AlertTriangle, ChevronLeft, ChevronRight, Bot } from "lucide-react";
 import { api, useData, until, connectGoogle } from "../api.ts";
-import { Button, Card, Empty, Pill, StatusChip, cx } from "../ui.tsx";
+import { Button, Card, Empty, Pill, StatusChip, confirmDialog, cx } from "../ui.tsx";
 import LocalCalendar from "./LocalCalendar.tsx";
 
 type View = "day" | "week" | "upcoming";
@@ -172,7 +172,7 @@ export default function Calendar({ toast }: { toast: (t: any) => void }) {
     setBusy(null); reloadStatus(); reload();
   };
   const disconnect = async () => {
-    if (!confirm("Disconnect Google Calendar? Your synced events will be removed from this site.")) return;
+    if (!(await confirmDialog({ title: "Disconnect Google Calendar?", text: "Your synced events will be removed from this site.", confirmLabel: "Disconnect", danger: true }))) return;
     setBusy("disconnect");
     try { await api("/api/google/disconnect", { body: {} }); toast({ kind: "success", text: "Google Calendar disconnected" }); }
     catch (e: any) { toast({ kind: "error", text: e.message }); }

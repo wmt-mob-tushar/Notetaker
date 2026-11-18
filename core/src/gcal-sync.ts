@@ -5,7 +5,7 @@ import { emit, log } from "./events.ts";
 import { decryptSecret, encryptSecret } from "./crypto.ts";
 import {
   GoogleAuthError, GoogleGoneError, GoogleHttpError, googleEnv, webhookConfigured,
-  listEvents, refreshAccessToken, revokeToken, stopChannel, watchEvents, type GEvent,
+  listEvents, listCalendars, refreshAccessToken, revokeToken, stopChannel, watchEvents, type GEvent,
 } from "./gcal-api.ts";
 
 export type Connection = {
@@ -18,6 +18,7 @@ export const WINDOW = { pastDays: 30, futureDays: 180 };
 const DAY = 86400e3;
 
 export const getConnection = (id: number) => db.query("SELECT * FROM google_connections WHERE id = ?").get(id) as Connection | null;
+export const connectionsForUser = (userId: number) => db.query("SELECT * FROM google_connections WHERE user_id = ? ORDER BY id").all(userId) as Connection[];
 export const connectionForUser = (userId: number) => db.query("SELECT * FROM google_connections WHERE user_id = ? ORDER BY id LIMIT 1").get(userId) as Connection | null;
 const aad = (userId: number) => `user:${userId}`;
 
@@ -261,24 +262,63 @@ export async function renewChannels(): Promise<number> {
 
 // ---- disconnect ---------------------------------------------------------------------------------
 /** Stop the watch, revoke the token, then delete tokens, sync state and the user's synced events. Remote failures never block local cleanup. */
-export function disconnectUser(userId: number): Promise<boolean> {
-  const conn = connectionForUser(userId);
-  if (!conn) return Promise.resolve(false);
-  return exclusive(conn.id, async () => {
-    const c = getConnection(conn.id);
-    if (!c) return false;
-    if (c.status === "active") {
-      try { const t = await accessToken(c); if (c.channel_id && c.resource_id) await stopChannel(t, c.channel_id, c.resource_id); }
-      catch (e) { log("google disconnect: channels.stop failed:", String((e as Error).message || e).slice(0, 200)); }
+export async function disconnectUser(userId: number): Promise<boolean> {
+  const conns = connectionsForUser(userId);
+  if (!conns.length) return false;
+  const first = conns[0];
+  try { await revokeToken(decryptSecret(first.encrypted_refresh_token, aad(first.user_id))); }   // one token is shared by every calendar
+  catch (e) { log("google disconnect: revoke failed:", String((e as Error).message || e).slice(0, 200)); }
+  for (const c of conns) await dropConnection(c.id);
+  emit("calendar", {});
+  return true;
+}
+
+// ---- which calendars are watched -------------------------------------------------------------------
+// One google_connections row per watched calendar (same refresh token); "primary" is stored under the id "primary".
+export async function listWatchableCalendars(userId: number) {
+  const base = connectionForUser(userId);
+  if (!base) throw new Error("Google Calendar isn't connected");
+  const watched = new Set(connectionsForUser(userId).map(c => c.calendar_id));
+  const from = Date.now(), to = from + 7 * DAY;
+  const counts = new Map((db.query("SELECT calendar_id, COUNT(*) n FROM calendar_events WHERE user_id = ? AND start >= ? AND start < ? GROUP BY calendar_id").all(userId, from, to) as any[]).map(r => [r.calendar_id, r.n]));
+  const row = (id: string, name: string, primary: boolean, role: string, color: string | null) =>
+    ({ id, name, primary, role, color, watched: watched.has(id), eventsThisWeek: watched.has(id) ? (counts.get(id) ?? 0) : null });
+  let items;
+  try { items = await withAuth(base, t => listCalendars(t)); }
+  catch (e) {
+    // Connected without the calendar-list permission: still connected, just show the calendar we sync (the primary one). More can be unlocked later.
+    if (e instanceof GoogleHttpError) return { calendars: [row("primary", base.google_email, true, "owner", null)], canListMore: false };
+    throw e;
+  }
+  const calendars = items.filter(c => !c.deleted).map(c => row(c.primary ? "primary" : c.id, c.summaryOverride || c.summary || c.id, !!c.primary, c.accessRole || "reader", c.backgroundColor || null))
+    .sort((a, b) => Number(b.primary) - Number(a.primary));
+  return { calendars, canListMore: true };
+}
+
+/** Make exactly `ids` the watched calendars: add connections (and sync them), drop the rest with their events. */
+export async function setWatchedCalendars(userId: number, ids: string[]) {
+  const all = (await listWatchableCalendars(userId)).calendars;
+  const valid = new Set(all.map(c => c.id));
+  const want = [...new Set(ids)].filter(id => valid.has(id));
+  if (!want.length) throw new Error("Watch at least one calendar");
+  const have = connectionsForUser(userId);
+  const base = have[0];
+  const refresh = decryptSecret(base.encrypted_refresh_token, aad(userId));
+  for (const id of want) if (!have.some(c => c.calendar_id === id)) queueSync(saveConnection(userId, base.google_email, refresh, id).id);
+  for (const c of have) if (!want.includes(c.calendar_id)) await dropConnection(c.id);
+  emit("calendar", {});
+}
+
+async function dropConnection(id: number) {
+  await exclusive(id, async () => {
+    const c = getConnection(id); if (!c) return;
+    if (c.status === "active" && c.channel_id && c.resource_id) {
+      try { await stopChannel(await accessToken(c), c.channel_id, c.resource_id); } catch (e) { log("google unwatch: channels.stop failed:", String((e as Error).message || e).slice(0, 200)); }
     }
-    try { await revokeToken(decryptSecret(c.encrypted_refresh_token, aad(c.user_id))); }
-    catch (e) { log("google disconnect: revoke failed:", String((e as Error).message || e).slice(0, 200)); }
     db.transaction(() => {
       db.query("DELETE FROM calendar_events WHERE user_id = ? AND calendar_id = ?").run(c.user_id, c.calendar_id);
       db.query("DELETE FROM google_connections WHERE id = ?").run(c.id);
     })();
     tokenCache.delete(c.id);
-    emit("calendar", {});
-    return true;
   });
 }
