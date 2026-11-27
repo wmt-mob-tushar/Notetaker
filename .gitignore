@@ -4,4 +4,6 @@ dist/
 __pycache__/
 *.log
 .env
-transcriber/benchmarks.json
+server/transcriber/benchmarks.json
+# electron-builder output (apps/linux, apps/windows)
+release/

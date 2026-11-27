@@ -1,8 +1,0 @@
-[Desktop Entry]
-Name=Cadence
-Comment=Cadence by WebMob Technologies — meeting recorder, bot, transcripts and notes
-Exec=/home/wmt-tushar/WMT/WorkSpace/Demo/wmt-notetaker/desktop/node_modules/.bin/electron /home/wmt-tushar/WMT/WorkSpace/Demo/wmt-notetaker/desktop
-Icon=/home/wmt-tushar/WMT/WorkSpace/Demo/wmt-notetaker/desktop/icon.png
-Terminal=false
-Type=Application
-Categories=Office;AudioVideo;

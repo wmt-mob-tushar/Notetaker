@@ -1,0 +1,17 @@
+{
+  "name": "wmt-notetaker-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WMT Notetaker server: API, SQLite, scheduler, Google Calendar/Gmail, local capture, pipeline, transcriber, MCP and prompts. Serves the web app build.",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.json",
+    "setup:transcriber": "bash transcriber/setup.sh",
+    "setup:mcp": "cd mcp && bun install --silent"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.2"
+  }
+}

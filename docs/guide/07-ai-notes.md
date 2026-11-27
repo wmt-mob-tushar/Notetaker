@@ -6,10 +6,10 @@ When the transcript is ready, core asks **Claude Code** (the `claude` CLI on thi
 
 ## The run
 
-`core/src/summarize.ts` runs:
+`server/src/summarize.ts` runs:
 
 ```bash
-claude -p "<prompts/mom.md + prompts/templates/<template>.md>" \
+claude -p "<server/prompts/mom.md + server/prompts/templates/<template>.md>" \
   --mcp-config ~/WMT-Notetaker/mcp.json --strict-mcp-config \
   --allowedTools mcp__wmt-notetaker__get_meeting,get_transcript,get_participants,save_summary,save_action_items \
   --output-format json --max-turns 12
@@ -34,11 +34,11 @@ Choose a template under *Settings → AI notes*, or regenerate from a meeting's 
 | `sprint_planning` | Scope, estimates, owners, sprint goal |
 | `interview` | Candidate signals, strengths, concerns, recommendation |
 
-Prompts live in `prompts/`. Edit them to change the style of the notes, with no code change needed.
+Prompts live in `server/prompts/`. Edit them to change the style of the notes, with no code change needed.
 
 ## MCP server tools
 
-`mcp/src/index.ts` is a stdio MCP server named `wmt-notetaker`, using the same SQLite file as core.
+`server/mcp/src/index.ts` is a stdio MCP server named `wmt-notetaker`, using the same SQLite file as core.
 
 | Tool | Does |
 |---|---|
@@ -54,12 +54,12 @@ Prompts live in `prompts/`. Edit them to change the style of the notes, with no 
 You can also add it to your own Claude Code and ask questions about past meetings:
 
 ```bash
-claude mcp add wmt-notetaker -- bun ~/WMT/WorkSpace/Demo/wmt-notetaker/mcp/src/index.ts
+claude mcp add wmt-notetaker -- bun ~/WMT/WorkSpace/Demo/wmt-notetaker/server/mcp/src/index.ts
 ```
 
 ## Recap email
 
-`core/src/email.ts` builds an HTML recap with:
+`server/src/email.ts` builds an HTML recap with:
 - the summary, decisions and action items with owners;
 - the MOM;
 - `transcript.txt` attached.

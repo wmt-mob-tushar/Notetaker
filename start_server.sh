@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless: bot engine + core server (API + dashboard) in the foreground. Ctrl+C stops the core.
+# Headless: the server (server/: API + web app) in the foreground, plus the local bot when the server uses it. Ctrl+C stops the server.
 # Use --restart to replace a server that is already running.
 source "$(dirname "$0")/scripts/common.sh"
 prepare
@@ -10,4 +10,4 @@ if core_running; then
   exit 0
 fi
 echo "✓ WMT Notetaker server → $URL"
-exec bun core/src/server.ts
+exec bun server/src/server.ts

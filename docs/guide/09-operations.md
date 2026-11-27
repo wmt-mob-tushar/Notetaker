@@ -23,7 +23,7 @@ bun run bot:start                               # builds + starts Attendee (firs
 |---|---|
 | Start the bot engine (if down) | `bun run bot:start` (containers auto-restart after reboot) |
 | Start the app | `cd ~/WMT/WorkSpace/Demo/wmt-notetaker && bun run core` → http://localhost:4545 |
-| Desktop app with tray instead | `bun run desktop` |
+| Desktop app with tray instead | `./start_linux.sh` (Linux) · `start_windows.bat` (Windows) |
 | Stop the bot engine | `bun run bot:stop` |
 | App logs | `tail -f ~/WMT-Notetaker/core.log` |
 | Bot logs | `docker logs -f attendee-lab-attendee-worker-local-1` |
@@ -49,18 +49,22 @@ bun run bot:start                               # builds + starts Attendee (firs
 | Meeting fails: *"You can't join this video call"* | The meeting doesn't allow guests. Host controls → **Meeting access: Open**, and the host must be in the call |
 | Stuck on *In waiting room* | Nobody admitted **WMT Notetaker**. The bot gives up after the lobby timeout (default 10 min) |
 | *Nobody else was in the meeting* | The bot leaves 15 s after everyone else is gone, so it records nothing if it joins an empty call |
-| Black band / mirrored logo in the video | The WMT patches are missing. Check `bot-engine/MODIFIED-BY-WMT.md`, then restart the worker |
-| *Transcription* red | The transcriber didn't start. See `~/WMT-Notetaker/transcriber.log`; run `transcriber/setup.sh` (installs the offline engines and downloads their models, about 3 GB; `--no-models` skips the download); check the API keys in `.env` |
+| Black band / mirrored logo in the video | The WMT patches are missing. Check `bot/MODIFIED-BY-WMT.md`, then restart the worker |
+| *Transcription* red | The transcriber didn't start. See `~/WMT-Notetaker/transcriber.log`; run `server/transcriber/setup.sh` (installs the offline engines and downloads their models, about 3 GB; `--no-models` skips the download); check the API keys in `.env` |
 | Notes missing, warning *Summary: …* | `claude` isn't on PATH or isn't signed in. Run `claude login`; see the meeting's `claude.log` |
 | Dashboard *not reachable* after reboot | Core isn't auto-started. Run `bun run core` (or use the desktop app) |
-| Disk filling up | Recordings are ~450 MB per hour, and Attendee keeps its own copy in `bot-engine/lab/data/minio`. Delete old meetings in the UI |
+| Disk filling up | Recordings are ~450 MB per hour, and Attendee keeps its own copy in `bot/lab/data/minio`. Delete old meetings in the UI |
 
 ## Hosting the bot on a server
 
-Only the bot engine needs a server. A ready package is in `bot-engine/deploy/`:
+Only the bot engine needs a server. A ready package is in `bot/deploy/`:
 - Docker Compose with Attendee app, worker, scheduler, Postgres and Redis;
 - an optional Caddy HTTPS proxy that exposes only `/api/v1`;
 - `up.sh` for install and update, `backup.sh`, and a README with Supabase integration examples (create bot, verify webhook signatures).
+
+One shared bot server can serve every WMT Notetaker server (each person's PC or a team server):
+- On each WMT Notetaker server, set `BOT_URL=https://<bot host>` and `BOT_API_KEY=<deploy/secrets/attendee_api_key>` in `server/.env` or `~/WMT-Notetaker/.env`. The start scripts then skip the local Docker bot.
+- The bot does not push recordings: a server on someone's PC is usually not reachable from the internet. When a bot ends, the WMT Notetaker server downloads the MP4 from the presigned URL the bot returns, so the bot's recording storage (Supabase Storage or another S3) must be reachable from the WMT Notetaker servers.
 
 | Server size | Parallel meetings |
 |---|---|

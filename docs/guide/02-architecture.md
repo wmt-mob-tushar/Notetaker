@@ -13,10 +13,10 @@ WMT Notetaker is a set of small local services. One process, **core** (Bun, port
 | Component | Runs as | Port | Role |
 |---|---|---|---|
 | Dashboard | React SPA served by core | 4545 | All UI: Home, Meetings, Calendar, Action items, Record, Settings, Docs |
-| Core | `bun core/src/server.ts` | 127.0.0.1:4545 | REST API + live events (SSE), SQLite, scheduler, pipeline, Google Calendar/Gmail, local capture |
+| Server (core) | `bun server/src/server.ts` | 127.0.0.1:4545 | REST API + live events (SSE), SQLite, scheduler, pipeline, Google Calendar/Gmail, local capture |
 | Attendee bot engine | Docker Compose project `attendee-lab` | 127.0.0.1:5120 (API), 5121 (S3) | Starts a headful Chrome per meeting, joins Meet, records MP4, tracks participants/speech |
 | Transcriber | Python, started by core | 127.0.0.1:8766 | Language detection, routing to Groq / Sarvam / Parakeet / Whisper, speaker alignment |
-| MCP server | `bun mcp/src/index.ts` (stdio) | — | Lets Claude read transcripts and save summaries/action items |
+| MCP server | `bun server/mcp/src/index.ts` (stdio) | — | Lets Claude read transcripts and save summaries/action items |
 | Claude Code | `claude -p` (local CLI) | — | Writes summary, MOM, action items through the MCP tools |
 | Desktop shell (optional) | Electron | — | Tray, native reminders, keeps the PC awake while a bot is live |
 
@@ -26,7 +26,7 @@ The **Attendee** stack runs the meeting bots. It is an open-source (ELv2) bot se
 
 <!-- diagram:attendee -->
 
-- **Joining:** core calls `POST /api/v1/bots` with the meeting link, bot name *WMT Notetaker*, the Cadence logo poster (`core/assets/bot-camera.jpg`) as the camera image, gallery view and auto-leave timeouts.
+- **Joining:** core calls `POST /api/v1/bots` with the meeting link, bot name *WMT Notetaker*, the Cadence logo poster (`server/assets/bot-camera.jpg`) as the camera image, gallery view and auto-leave timeouts.
 - **Recording:** the worker container launches Chrome on a virtual display. Every remote WebRTC audio track is fed into an `AudioContext`, so Chrome decodes the call audio. ffmpeg records the screen and the PulseAudio output to MP4.
 - **Tracking:** core polls `GET /bots/{id}` every 3 seconds and maps Attendee's states to ours.
 - **Collecting the result:** when the bot is `ended`, core:

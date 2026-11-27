@@ -1,6 +1,6 @@
 # Transcription
 
-The Python **transcriber** (`transcriber/`, port 8766) is started by core when it boots. Core submits a job per meeting and polls its progress. Results are written to the meeting folder.
+The Python **transcriber** (`server/transcriber/`, port 8766) is started by core when it boots. Core submits a job per meeting and polls its progress. Results are written to the meeting folder.
 
 <!-- diagram:stt -->
 
@@ -25,7 +25,7 @@ The Python **transcriber** (`transcriber/`, port 8766) is started by core when i
 
 ## Speakers
 
-| Recording | How names are assigned (`transcriber/speakers.py`) |
+| Recording | How names are assigned (`server/transcriber/speakers.py`) |
 |---|---|
 | Bot | Each word gets the speaker who was speaking at that time in `speakers.jsonl`. Runs shorter than 3 words are smoothed. Segments split when the speaker changes |
 | Local capture | Track names: `Me` (mic) and `Others` (system audio) |

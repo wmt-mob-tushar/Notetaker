@@ -1,0 +1,38 @@
+{
+  "name": "cadence-windows",
+  "productName": "Cadence",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs",
+  "description": "Cadence for Windows: connects to a WMT Notetaker server, tray, native reminders, keeps the PC awake while recording",
+  "author": "WebMob Technologies",
+  "homepage": "https://www.webmobtech.com",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "trustedDependencies": ["electron"],
+  "devDependencies": {
+    "electron": "38.1.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.webmobtech.cadence",
+    "productName": "Cadence",
+    "directories": { "output": "release" },
+    "files": [
+      "main.cjs",
+      "package.json",
+      { "from": "../../packages/desktop-shell", "to": "shell", "filter": ["**/*", "!package.json"] }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "icon": "../../packages/desktop-shell/assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Cadence"
+    }
+  }
+}

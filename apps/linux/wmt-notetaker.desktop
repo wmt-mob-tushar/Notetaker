@@ -1,0 +1,10 @@
+[Desktop Entry]
+# Launcher for running Cadence from the source folder. The .deb / AppImage builds install their own launcher.
+# Replace /path/to/wmt-notetaker, then: cp apps/linux/wmt-notetaker.desktop ~/.local/share/applications/
+Name=Cadence
+Comment=Cadence by WebMob Technologies — meeting recorder, bot, transcripts and notes
+Exec=/path/to/wmt-notetaker/apps/linux/node_modules/.bin/electron /path/to/wmt-notetaker/apps/linux
+Icon=/path/to/wmt-notetaker/packages/desktop-shell/assets/icon.png
+Terminal=false
+Type=Application
+Categories=Office;AudioVideo;

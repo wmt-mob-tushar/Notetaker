@@ -60,7 +60,7 @@ Core listens on **http://127.0.0.1:4545**. It has no login, because it only bind
 
 ## Attendee API used by core
 
-Base `http://127.0.0.1:5120/api/v1`, header `Authorization: Token <bot-engine/lab/.api_key>`.
+Base `http://127.0.0.1:5120/api/v1`, header `Authorization: Token <bot/lab/.api_key>`.
 
 | Call | Used for |
 |---|---|

@@ -9,7 +9,7 @@
 | Dashboard | **React** + Vite + Tailwind CSS v4 + lucide-react icons | React 19.1 · Vite 7.1 · Tailwind 4.1 |
 | Desktop shell | Electron (tray, notifications, power-save blocker) | 38.1 |
 | Database | SQLite via `bun:sqlite` (WAL mode, FTS5 search) | built into Bun |
-| Bot engine | **Attendee** (self-hosted, Elastic License 2.0) with WMT patches | local copy in `bot-engine/` |
+| Bot engine | **Attendee** (self-hosted, Elastic License 2.0) with WMT patches | local copy in `bot/` |
 | Bot engine internals | Django + Django REST Framework, Celery, gunicorn, Selenium + Chrome, PulseAudio, ffmpeg | Django 5.2 · DRF 3.18 · Celery 5.4 · Chrome 134 |
 | Bot engine services | PostgreSQL, Redis, versitygw (S3-compatible storage) | Postgres 15.3 · Redis 7 · versitygw 1.10 |
 | Transcriber | **Python** (stdlib HTTP server, thread pool) | Python 3.10 |
@@ -24,7 +24,7 @@
 
 - **Bun** runs TypeScript directly, ships SQLite and an S3 client, and starts in milliseconds. Core has **no npm dependencies**: only Bun built-ins.
 - **SQLite** is a single file in `~/WMT-Notetaker/`. It is shared by core and the MCP server, with no database server to run.
-- **Attendee** handles the hard part, a reliable Meet bot with working audio. We drive it only through its REST API, so swapping engines touches one file (`core/src/attendee.ts`).
+- **Attendee** handles the hard part, a reliable Meet bot with working audio. We drive it only through its REST API, so swapping engines touches one file (`server/src/attendee.ts`).
 - **Python for STT**, because the speech libraries (faster-whisper, onnx-asr) live there. Cloud calls use plain HTTP, not vendor SDKs.
 - **Claude Code + MCP** instead of calling an LLM API directly. Claude reads the transcript in pages and writes structured results through tools, which suits long meetings, and it uses the team's existing Claude login.
 
@@ -36,13 +36,13 @@
 | Sarvam AI | Hindi / Gujarati / Indian-language transcription, in-person diarization | `SARVAM_API_KEY` in `~/WMT-Notetaker/.env` |
 | Anthropic (via Claude Code) | Summary, MOM, action items | Claude Code's own login (`claude login`) |
 | Google Cloud OAuth client | Calendar sync, Gmail recap | Settings page (client ID/secret), token in `~/WMT-Notetaker/secrets/` |
-| Attendee (local) | Meeting bot | API key in `bot-engine/lab/.api_key` (created by its `start.sh`) |
+| Attendee (local) | Meeting bot | API key in `bot/lab/.api_key` (created by its `start.sh`) |
 
 ## Licences
 
 | Component | Licence | Notes |
 |---|---|---|
 | WMT Notetaker code | Internal (WebMob) | — |
-| Attendee | Elastic License 2.0 | Free to self-host for our own use. Not allowed to be sold as a hosted bot service. Our changes are listed in `bot-engine/MODIFIED-BY-WMT.md` |
+| Attendee | Elastic License 2.0 | Free to self-host for our own use. Not allowed to be sold as a hosted bot service. Our changes are listed in `bot/MODIFIED-BY-WMT.md` |
 | Meetily (local-capture design) | MIT | Design reference only |
 | Parakeet weights | CC-BY-4.0 (NVIDIA) | Downloaded on first use |

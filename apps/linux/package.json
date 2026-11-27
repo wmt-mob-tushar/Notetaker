@@ -1,0 +1,39 @@
+{
+  "name": "cadence-linux",
+  "productName": "Cadence",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs",
+  "description": "Cadence for Linux: connects to a WMT Notetaker server, tray, native reminders, keeps the PC awake while recording",
+  "author": "WebMob Technologies",
+  "homepage": "https://www.webmobtech.com",
+  "desktopName": "cadence.desktop",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux"
+  },
+  "trustedDependencies": ["electron"],
+  "devDependencies": {
+    "electron": "38.1.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.webmobtech.cadence",
+    "productName": "Cadence",
+    "directories": { "output": "release" },
+    "files": [
+      "main.cjs",
+      "package.json",
+      { "from": "../../packages/desktop-shell", "to": "shell", "filter": ["**/*", "!package.json"] }
+    ],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "executableName": "cadence",
+      "syncDesktopName": true,
+      "icon": "../../packages/desktop-shell/assets/icon.png",
+      "category": "Office",
+      "maintainer": "WebMob Technologies",
+      "synopsis": "Meeting bot, recordings, transcripts and AI notes"
+    }
+  }
+}

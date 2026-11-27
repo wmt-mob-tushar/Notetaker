@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Cadence — Server</title>
+<style>
+  :root { --bg: #0a0c11; --panel: #12151c; --line: #262b36; --text: #e8eaf0; --mute: #9aa1b2; --accent: #6d8cff; --err: #ff7a7a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif; }
+  main { padding: 28px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { color: var(--mute); margin: 0 0 18px; }
+  .err { color: var(--err); background: #2a1416; border: 1px solid #4a2226; border-radius: 8px; padding: 10px 12px; margin-bottom: 18px; }
+  label { display: block; font-size: 12.5px; color: var(--mute); margin-bottom: 6px; }
+  input { width: 100%; height: 38px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+  button { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #msg { color: var(--err); margin-top: 10px; min-height: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect to a WMT Notetaker server</h1>
+  <p>Cadence shows the notetaker from a server. Use this computer's server, or the address of a shared one.</p>
+  <div id="error" class="err" hidden></div>
+  <form id="f">
+    <label for="url">Server URL</label>
+    <input id="url" type="url" required placeholder="https://notes.example.com">
+    <div class="row">
+      <button class="primary" type="submit">Connect</button>
+      <button type="button" id="retry">Try again</button>
+      <button type="button" id="local">Use this computer</button>
+    </div>
+    <div id="msg"></div>
+  </form>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById("url").value = q.get("url") || "";
+  if (q.get("error")) { const e = document.getElementById("error"); e.textContent = q.get("error"); e.hidden = false; }
+  const msg = (t) => (document.getElementById("msg").textContent = t || "");
+  document.getElementById("f").addEventListener("submit", async (ev) => { ev.preventDefault(); msg(await window.cadenceShell.setServer(document.getElementById("url").value)); });
+  document.getElementById("retry").addEventListener("click", () => window.cadenceShell.retry());
+  document.getElementById("local").addEventListener("click", () => window.cadenceShell.resetServer());
+</script>
+</body>
+</html>

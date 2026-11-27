@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bot engine + core server, then opens the dashboard in your default browser.
+# The server (+ local bot when used), then opens the web app (apps/web, served by the server) in your default browser.
 # Use --restart to replace a server that is already running.
 source "$(dirname "$0")/scripts/common.sh"
 prepare
@@ -11,13 +11,13 @@ if core_running; then
   open_browser
   exit 0
 fi
-bun core/src/server.ts &
+bun server/src/server.ts &
 CORE=$!
 trap 'kill $CORE 2>/dev/null' EXIT INT TERM
 if wait_for_core; then
   echo "✓ WMT Notetaker → $URL"
   open_browser
 else
-  echo "✗ core did not start; check the output above"
+  echo "✗ server did not start; check the output above"
 fi
 wait $CORE

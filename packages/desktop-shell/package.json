@@ -1,0 +1,7 @@
+{
+  "name": "@wmt/desktop-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared Electron shell for the Cadence Linux and Windows apps: server connection, window, tray, notifications, power-save blocker",
+  "main": "shell.cjs"
+}

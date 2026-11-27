@@ -1,4 +1,4 @@
-// Send the bot to a Meet link through the running core and follow it:  bun run bot:test <meet-url>
+// Send the bot to a Meet link through the running server and follow it:  bun run bot:test <meet-url>
 const url = process.argv[2];
 if (!url) { console.error("usage: bun run bot:test https://meet.google.com/abc-defg-hij"); process.exit(1); }
 const base = `http://127.0.0.1:${process.env.PORT || 4545}`;
