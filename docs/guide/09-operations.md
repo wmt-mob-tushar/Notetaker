@@ -38,7 +38,7 @@ bun run bot:start                               # builds + starts Attendee (firs
 | Calendar | Auto-join (all / only hosted / only external / off), exclude keywords, reminder minutes, join-before seconds |
 | Transcription | Mode (hybrid / cloud / offline), language (auto / mixed / en / hi / gu), offline fallback, vocabulary, auto-transcribe |
 | AI notes | Template, auto-summarize |
-| Email | Mode (review / auto / off), extra recipients |
+| Email | Mode (review / auto / off), extra recipients, send through Gmail or SMTP. SMTP: host, port, security (none / STARTTLS 587 / SSL/TLS 465), username, password (or `SMTP_PASS` in the environment), From address and sender name. *Quick setup* fills in the local test inbox, Gmail or Microsoft 365 |
 | Accounts | Google connection |
 
 ## Troubleshooting
@@ -53,6 +53,10 @@ bun run bot:start                               # builds + starts Attendee (firs
 | *Transcription* red | The transcriber didn't start. See `~/WMT-Notetaker/transcriber.log`; run `server/transcriber/setup.sh` (installs the offline engines and downloads their models, about 3 GB; `--no-models` skips the download); check the API keys in `.env` |
 | Notes missing, warning *Summary: …* | `claude` isn't on PATH or isn't signed in. Run `claude login`; see the meeting's `claude.log` |
 | Dashboard *not reachable* after reboot | Core isn't auto-started. Run `bun run core` (or use the desktop app) |
+| Test email: *refused the connection* (127.0.0.1:1025) | The local test inbox isn't running. Run `bun run mail:start`, then read mail at http://127.0.0.1:8025 |
+| Test email: *login over an unencrypted connection is not allowed* | A password is set but Security is *None*. Choose STARTTLS (port 587) or SSL/TLS (port 465) |
+| Test email: *SMTP login failed: 535* | Wrong username or password. Gmail and Microsoft 365 need an **app password**, not your normal password |
+| Test email: *Authentication Required* (530) | The real server needs a login. Fill in Username and Password |
 | Disk filling up | Recordings are ~450 MB per hour, and Attendee keeps its own copy in `bot/lab/data/minio`. Delete old meetings in the UI |
 
 ## Hosting the bot on a server

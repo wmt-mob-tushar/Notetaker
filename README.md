@@ -9,7 +9,7 @@ WMT Notetaker is WebMob's internal replacement for MeetGeek. It works like this:
 - **Email:** it emails a recap to the participants.
 - **Other recordings:** you can also record calls on this computer, or in-person meetings, with no bot.
 
-The full documentation (architecture diagrams, tech stack, folders, flows, API) is in [docs/guide/](docs/guide/) and on the website's **Docs** page (http://127.0.0.1:4545/#/docs). The original research is in [docs/RESEARCH.md](docs/RESEARCH.md).
+Every feature, explained step by step, and the future scope (mobile app for in-person meetings, the next desktop app, Zoom/Teams, integrations) are in [docs/guide/10-features-and-roadmap.md](docs/guide/10-features-and-roadmap.md). The full documentation (architecture diagrams, tech stack, folders, flows, API) is in [docs/guide/](docs/guide/) and on the website's **Docs** page (http://127.0.0.1:4545/#/docs). The original research is in [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Quick start
 

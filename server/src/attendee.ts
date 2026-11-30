@@ -251,8 +251,16 @@ async function finish(meetingId: string, botId: string, bot: any) {
     const roster = [...new Map(ps.filter(p => p.name && p.name !== botName).map(p => [p.name, { name: p.name, host: !!p.is_host }])).values()];
     fs.writeFileSync(path.join(m.dir, "roster.json"), JSON.stringify(roster, null, 2));
   } catch (e) { log("attendee: participants failed", meetingId, String(e)); }
+  try {   // Meet chat: kept for the recap, and people can type their email there to get the notes
+    const botName = getSettings().botName;
+    const msgs = (await all(`/bots/${botId}/chat_messages`))
+      .filter(c => c.text && c.sender_name !== botName)
+      .map(c => ({ t: Math.max(0, (Number(c.timestamp_ms) || 0) - start), name: c.sender_name || "", text: String(c.text) }))
+      .sort((a, b) => a.t - b.t);
+    fs.writeFileSync(path.join(m.dir, "chat.json"), JSON.stringify(msgs, null, 2));
+  } catch (e) { log("attendee: chat messages failed", meetingId, String(e)); }
 
-  const left = (bot.events || []).find((e: any) => e.type === "left_meeting");
+  const left =(bot.events || []).find((e: any) => e.type === "left_meeting");
   updateMeeting(meetingId, {
     status: "finalizing", status_detail: null, container: null,
     ended_at: left ? Date.parse(left.created_at) : Date.now(),

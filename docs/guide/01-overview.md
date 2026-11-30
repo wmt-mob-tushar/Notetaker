@@ -41,3 +41,4 @@ bun run server      # server + web app → http://localhost:4545
 - **AI notes & email**: Claude, the MCP tools, templates and the recap
 - **API & data**: REST endpoints, live events, SQLite tables
 - **Run & operate**: setup, settings, troubleshooting, and hosting the bot on a server
+- **Features & roadmap**: every feature step by step, and the future scope (mobile, desktop, more)

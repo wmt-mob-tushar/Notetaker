@@ -16,6 +16,18 @@ function Section({ show, icon, title, desc, children }: { show: boolean; icon: R
     </Card>
   );
 }
+const SMTP_PRESETS = [
+  { label: "Local test inbox (Mailpit)", smtpHost: "127.0.0.1", smtpPort: 1025, values: { smtpHost: "127.0.0.1", smtpPort: 1025, smtpSecurity: "none", smtpUser: "", smtpPass: "" } },
+  { label: "Gmail / Google Workspace", smtpHost: "smtp.gmail.com", smtpPort: 587, values: { smtpHost: "smtp.gmail.com", smtpPort: 587, smtpSecurity: "starttls" } },
+  { label: "Microsoft 365", smtpHost: "smtp.office365.com", smtpPort: 587, values: { smtpHost: "smtp.office365.com", smtpPort: 587, smtpSecurity: "starttls" } },
+];
+function smtpNote(s: any) {
+  const host = String(s.smtpHost || "");
+  if (/^(127\.|localhost$)/.test(host)) return <p className="rounded-lg border border-line bg-panel-2/40 px-3 py-2 text-[12.5px]">Local test server: mail stays on this computer. Start it with <code className="font-mono">bun run mail:start</code> and read it at <a className="text-brand-2 font-medium" href="http://127.0.0.1:8025" target="_blank" rel="noreferrer">127.0.0.1:8025</a>.</p>;
+  if ((s.smtpSecurity || "none") === "none") return <p className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px]">This connection is not encrypted, so anyone on the network path can read the notes. Use STARTTLS or SSL/TLS for a real server.</p>;
+  if (!s.smtpUser) return <p className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px]">Most real servers reject mail without a login. Add the username and password.</p>;
+  return null;
+}
 function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="flex flex-wrap gap-1 rounded-[10px] border border-line bg-panel-2/50 p-1 w-fit">
@@ -46,6 +58,7 @@ export default function Settings({ state, toast, reloadState }: { state: any; to
   useEffect(() => { if (state?.settings && !dirty) setS(state.settings); }, [state]);
   if (!s) return <div className="h-96 rounded-[10px] shimmer" />;
   const set = (k: string, v: any) => { setS({ ...s, [k]: v }); setDirty(true); };
+  const setMany = (patch: Record<string, any>) => { setS({ ...s, ...patch }); setDirty(true); };
 
   async function save() {
     setSaving(true);
@@ -175,15 +188,41 @@ export default function Settings({ state, toast, reloadState }: { state: any; to
           </div>
         ) : (
           <>
+            <Field label="Quick setup" hint="Fills in the server details. Real providers need your login (for Gmail and Office 365, an app password).">
+              <div className="flex flex-wrap gap-2">
+                {SMTP_PRESETS.map(p => (
+                  <Button key={p.label} size="sm" variant={s.smtpHost === p.smtpHost && s.smtpPort === p.smtpPort ? "primary" : "outline"} onClick={() => setMany(p.values)}>{p.label}</Button>
+                ))}
+              </div>
+            </Field>
             <div className="grid sm:grid-cols-3 gap-4">
               <Field label="SMTP host"><input className={inputCls} value={s.smtpHost} placeholder="smtp.example.com" onChange={e => set("smtpHost", e.target.value.trim())} /></Field>
               <Field label="Port"><input type="number" className={inputCls} value={s.smtpPort} onChange={e => set("smtpPort", +e.target.value)} /></Field>
-              <Field label="From address"><input className={inputCls} value={s.smtpFrom} placeholder="notes@example.com" onChange={e => set("smtpFrom", e.target.value.trim())} /></Field>
+              <Field label="Security">
+                <select className={inputCls} value={s.smtpSecurity || "none"} onChange={e => set("smtpSecurity", e.target.value)}>
+                  <option value="none">None (local test server)</option>
+                  <option value="starttls">STARTTLS (port 587)</option>
+                  <option value="tls">SSL/TLS (port 465)</option>
+                </select>
+              </Field>
             </div>
-            <p className="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-[12.5px]">Testing only: this public server needs no login, and anyone can read mail sent through it. Use dummy meetings, not real client notes.</p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="Username" hint="Leave empty if the server needs no login"><input className={inputCls} value={s.smtpUser || ""} autoComplete="off" placeholder="notes@company.com" onChange={e => set("smtpUser", e.target.value.trim())} /></Field>
+              <Field label="Password" hint="Stored on this computer only. SMTP_PASS in the environment takes priority."><input type="password" className={inputCls} value={s.smtpPass || ""} autoComplete="new-password" placeholder={s.smtpUser ? "App password" : ""} onChange={e => set("smtpPass", e.target.value)} /></Field>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="From address"><input className={inputCls} value={s.smtpFrom} placeholder="notes@example.com" onChange={e => set("smtpFrom", e.target.value.trim())} /></Field>
+              <Field label="Sender name"><input className={inputCls} value={s.smtpFromName || ""} placeholder="Cadence Notes" onChange={e => set("smtpFromName", e.target.value)} /></Field>
+            </div>
+            {smtpNote(s)}
           </>
         )}
         <Field label="When notes are ready"><Seg value={s.emailMode} options={[["review", "Draft for review"], ["auto", "Send automatically"], ["off", "Off"]]} onChange={v => set("emailMode", v)} /></Field>
+        <Field label="Your email" hint={state?.google?.connected ? `Leave empty to use your Google account (${state.google.email})` : "Where your own copy of every recap goes"}>
+          <input className={inputCls} type="email" value={s.emailOwner ?? ""} placeholder={state?.google?.email || "you@company.com"} onChange={e => set("emailOwner", e.target.value.trim())} />
+        </Field>
+        <label className="flex items-center gap-3 text-sm"><Toggle checked={s.emailOwnerCopy !== false} onChange={v => set("emailOwnerCopy", v)} />Send me the recap automatically as soon as the notes are ready</label>
+        <label className="flex items-center gap-3 text-sm"><Toggle checked={s.emailFromChat !== false} onChange={v => set("emailFromChat", v)} />Also send it to anyone who types their email in the Meet chat (the chat is included in the recap)</label>
         <Field label="Always CC" hint="Comma-separated, e.g. a project mailing list"><input className={inputCls} value={s.emailExtraRecipients.join(", ")} onChange={e => set("emailExtraRecipients", e.target.value.split(",").map((x: string) => x.trim()).filter(Boolean))} /></Field>
         <div className="rounded-[10px] border border-line p-4 space-y-2">
           <div className="text-sm font-medium">Send a test email</div>

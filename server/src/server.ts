@@ -18,6 +18,9 @@ import { audioDevices, captureState, importUpload, startCapture, stopCapture, pa
 import { handleGoogleRoute } from "./gcal-routes.ts";
 import { startGoogleJobs } from "./gcal-jobs.ts";
 
+// Settings as sent to the browser: secrets are replaced by "••••" (the browser sends "••••" back for "unchanged").
+const publicSettings = () => { const st = getSettings(); return { ...st, googleClientSecret: st.googleClientSecret ? "••••" : "", smtpPass: st.smtpPass || process.env.SMTP_PASS ? "••••" : "" }; };
+
 const DIST = WEB_DIST;
 const json = (d: unknown, status = 200) => Response.json(d, { status });
 const bad = (msg: string, status = 400) => json({ error: msg }, status);
@@ -92,7 +95,7 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
     const diskInfo = () => { try { const f = fs.statfsSync(DATA); return { free: f.bavail * f.bsize, total: f.blocks * f.bsize, dir: DATA }; } catch { return null; } };
     const [engines, attendee] = await Promise.all([stt.engines().catch(() => null), attendeeStatus()]);
     return json({
-      settings: { ...getSettings(), googleClientSecret: getSettings().googleClientSecret ? "••••" : "" },
+      settings: publicSettings(),
       attendee, engines, claude: claudeAvailable(), google: googleAccount(),
       activeBots: activeBots(), capture: captureState(), templates: TEMPLATES, defaultMomPrompt: defaultMomPrompt(), defaultTemplatePrompts: defaultTemplatePrompts(), disk: diskInfo(), models: modelsPresent(),
     });
@@ -131,7 +134,8 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
   if (p === "/api/settings" && method === "PUT") {
     const body: any = await req.json();
     if (body.googleClientSecret === "••••") delete body.googleClientSecret;
-    if (!loopback) for (const k of ["momPrompt", "templatePrompts", "emailMethod", "smtpHost", "smtpPort", "smtpFrom"]) delete body[k];   // these steer Claude and where recaps go
+    if (body.smtpPass === "••••") delete body.smtpPass;
+    if (!loopback) for (const k of ["momPrompt", "templatePrompts", "emailMethod", "smtpHost", "smtpPort", "smtpSecurity", "smtpUser", "smtpPass", "smtpFrom", "smtpFromName", "emailOwner", "emailFromChat"]) delete body[k];   // these steer Claude and where recaps go
     if (typeof body.saveDir === "string") {   // new recordings go here: it must be an absolute, writable folder
       let d = body.saveDir.trim();
       if (d.startsWith("~")) d = path.join(os.homedir(), d.slice(1));
@@ -144,7 +148,7 @@ async function route(req: Request, url: URL, ip: string): Promise<Response> {
       body.saveDir = d;
     }
     putSettings(body);
-    return json(getSettings());
+    return json(publicSettings());
   }
 
   // ---- meetings

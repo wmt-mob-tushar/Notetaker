@@ -15,6 +15,8 @@
     "desktop": "cd apps/linux && bun run start",
     "bot:start": "bash bot/lab/start.sh",
     "bot:stop": "bash bot/lab/stop.sh",
+    "mail:start": "bash scripts/mail.sh start",
+    "mail:stop": "bash scripts/mail.sh stop",
     "bot:test": "bun scripts/bot-test.ts",
     "setup": "bash scripts/setup.sh",
     "test": "cd server && bun test",

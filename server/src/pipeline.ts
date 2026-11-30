@@ -6,7 +6,7 @@ import { db, getMeeting, getSettings, updateMeeting, indexForSearch } from "./db
 import { emit, log } from "./events.ts";
 import * as stt from "./transcribe.ts";
 import { summarize } from "./summarize.ts";
-import { buildEmail, sendEmail } from "./email.ts";
+import { buildEmail, sendEmail, sendOwnerCopy } from "./email.ts";
 
 const busy = new Set<string>();
 
@@ -90,6 +90,7 @@ async function run(id: string, opts: SttOptions) {
   if (s.emailMode !== "off" && db.query("SELECT 1 FROM summaries WHERE meeting_id = ?").get(id)) {
     buildEmail(id);
     if (s.emailMode === "auto") await sendEmail(id).catch(e => log("email failed", e));
+    else if (s.emailOwnerCopy !== false) await sendOwnerCopy(id).then(ok => ok && log("recap copy sent to owner", id)).catch(e => log("owner copy failed", e));
   }
   updateMeeting(id, { status: "ready", status_detail: null, stt_progress: 1, stt_eta: 0 });
   emit("meeting", { id });
